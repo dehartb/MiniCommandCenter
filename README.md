@@ -1,23 +1,14 @@
-# Mini Command Center
+# Mini Command Center - Readability Update
+Open MiniCommandCenter.sln in Visual Studio with the .NET 10 SDK and .NET desktop development workload, then press F5.
 
-A C# WPF dashboard for a compact Windows 11 touchscreen mini PC. No external NuGet packages or web APIs.
+Updates: soft-white semibold body text, bold buttons and clock, dark touch-sized tabs with cyan selected state, lighter secondary labels. Includes clock, CPU/RAM/storage, network adapter status, uptime and quick launch. Refreshes every 2 seconds.
 
-## Build and run
+Network adapter status does not verify internet connectivity. This WPF project was not compiled in this Linux environment.
 
-1. Install Visual Studio 2022 (with .NET 10 SDK support) or a newer compatible Visual Studio, plus the **.NET desktop development** workload and **.NET 10 SDK**.
-2. Open `MiniCommandCenter.sln`.
-3. Set `MiniCommandCenter` as startup project, then press F5.
-
-Alternatively, in the project folder run `dotnet run` using the .NET 10 SDK on Windows.
-
-## Features
-- Clock and date; CPU load via Windows GetSystemTimes; physical RAM via GlobalMemoryStatusEx.
-- System drive usage, active network adapter status, uptime.
-- Touch-sized launcher buttons and full-screen toggle.
-- Refresh every 2 seconds; all telemetry is local.
-
-## Notes
-- Network status means an adapter is up, not that internet access is verified.
-- CPU usage is sampled after the first timer interval. No temperature sensor reading is included.
-- Full-screen can be exited using the button. The layout is scrollable on short screens.
-- This project was generated but not compiled here because this environment does not have Windows WPF tooling.
+## Weather (Version 3)
+- Open-Meteo current weather for Clearwater, FL (approximate city coordinates), in Fahrenheit.
+- Shows temperature, conditions, and feels-like beside the clock.
+- Fetches on launch and every 15 minutes; internet access required.
+- No API key; intended for non-commercial personal use. Check Open-Meteo terms for other uses.
+- To change city, edit the coordinates in `RefreshWeatherAsync` in `MainWindow.xaml.cs` and update the location label in XAML.
+- Weather data attribution: Open-Meteo (https://open-meteo.com/), CC BY 4.0.
