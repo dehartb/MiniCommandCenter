@@ -1,0 +1,21 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.13.12514.329 stable
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiniCommandCenter", "MiniCommandCenter\MiniCommandCenter.csproj", "{A85CBA64-9A25-4B31-9A83-BB4A66D9F101}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A85CBA64-9A25-4B31-9A83-BB4A66D9F101}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A85CBA64-9A25-4B31-9A83-BB4A66D9F101}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A85CBA64-9A25-4B31-9A83-BB4A66D9F101}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A85CBA64-9A25-4B31-9A83-BB4A66D9F101}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal
