@@ -13,16 +13,16 @@ public partial class MainWindow:Window
  private readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(12)};
  private readonly LocationService locationService;private readonly DisplayAwake awake=new();private readonly ScreensaverGuard screensaver=new();private readonly DashboardVM dashboard;
  private readonly DispatcherTimer clockTimer=new();private CancellationTokenSource locationCts=new();
- private Scheduler<SystemInfo>? sys;private Scheduler<NetworkInfo>? net;private Scheduler<LatencyInfo>? latency;private Scheduler<WeatherInfo>? weather;
+ private Scheduler<SystemInfo>? sys;private Scheduler<NetworkInfo>? net;private Scheduler<LatencyInfo>? latency;private Scheduler<WeatherInfo>? weather;private Scheduler<AirQualityInfo>? air;
  private LocationInfo? place;private TimeZoneInfo zone=TimeZoneInfo.Local;
- private SystemInfo? lastSys;private NetworkInfo? lastNet;private LatencyInfo? lastLatency;private WeatherInfo? lastWeather;
+ private SystemInfo? lastSys;private NetworkInfo? lastNet;private LatencyInfo? lastLatency;private WeatherInfo? lastWeather;private AirQualityInfo? lastAir;
  private WindowState oldState;private WindowStyle oldStyle;private ResizeMode oldResize;private bool fullscreen;
  public MainWindow()
  {
   InitializeComponent();settings=store.Load();locationService=new(http);dashboard=new(settings);DataContext=dashboard;LoadControls();
   clockTimer.Tick+=(_,_)=>UpdateClock();SetClockInterval();clockTimer.Start();UpdateClock();
   Loaded+=async (_,_)=>{ApplyModules();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);await ResolveLocation();if(settings.General.StartFullscreen)ToggleFullscreen();};
-  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();locationCts.Cancel();awake.Set(false);screensaver.Dispose();http.Dispose();};
+  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();air?.Dispose();locationCts.Cancel();awake.Set(false);screensaver.Dispose();http.Dispose();};
  }
  private void LoadControls()
  {
@@ -32,14 +32,14 @@ public partial class MainWindow:Window
   PingCheck.IsChecked=settings.Network.EnableLatency;PingBox.Text=settings.Network.PingTarget;
   foreach(var (id,check) in WidgetChecks())check.IsChecked=settings.Dashboard.Widgets.Contains(id,StringComparer.OrdinalIgnoreCase);
  }
- private (string,CheckBox)[] WidgetChecks()=>[("Clock",ClockWidget),("Weather",WeatherWidget),("CPU",CpuWidget),("Memory",MemoryWidget),("Network",NetworkWidget),("Traffic",TrafficWidget),("Latency",LatencyWidget)];
+ private (string,CheckBox)[] WidgetChecks()=>[("Clock",ClockWidget),("Weather",WeatherWidget),("Humidity",HumidityWidget),("Wind",WindWidget),("UV",UvWidget),("AQI",AqiWidget),("CPU",CpuWidget),("Memory",MemoryWidget),("Network",NetworkWidget),("Traffic",TrafficWidget),("Latency",LatencyWidget)];
  private void ZipChanged(object sender,RoutedEventArgs e){if(ZipBox!=null&&ZipCheck!=null)ZipBox.IsEnabled=ZipCheck.IsChecked==true;}
  private void SetClockInterval()=>clockTimer.Interval=TimeSpan.FromSeconds(settings.General.ShowSeconds?1:30);
  private void UpdateClock(){var now=TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,zone);dashboard.Update("Clock",now.ToString(settings.General.ShowSeconds?"h:mm:ss tt":"h:mm tt"),now.ToString("ddd, MMM d, yyyy"));}
  private void ApplyZone(string? id){if(string.IsNullOrWhiteSpace(id))return;try{zone=TimeZoneInfo.FindSystemTimeZoneById(id);UpdateClock();}catch(TimeZoneNotFoundException){}catch(InvalidTimeZoneException){}}
  private void ApplyModules()
  {
-  sys?.Stop();net?.Stop();latency?.Stop();weather?.Stop();
+  sys?.Stop();net?.Stop();latency?.Stop();weather?.Stop();air?.Stop();
   if(settings.Enabled("System")){sys??=new(new SystemProvider(),s=>Dispatcher.InvokeAsync(()=>OnSystem(s)));sys.Start();}
   if(settings.Enabled("Network"))
   {
@@ -48,10 +48,10 @@ public partial class MainWindow:Window
   }
   if(settings.Enabled("Weather")&&place!=null)StartWeather();
  }
- private void StartWeather(){weather?.Stop();weather=new(new WeatherProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnWeather(s)));weather.Start();}
+ private void StartWeather(){weather?.Stop();air?.Stop();weather=new(new WeatherProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnWeather(s)));weather.Start();air=new(new AirQualityProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnAir(s)));air.Start();}
  private async Task ResolveLocation()
  {
-  locationCts.Cancel();locationCts=new();var token=locationCts.Token;weather?.Stop();place=null;zone=TimeZoneInfo.Local;UpdateClock();dashboard.Update("Weather","Locating...");
+  locationCts.Cancel();locationCts=new();var token=locationCts.Token;weather?.Stop();air?.Stop();lastWeather=null;lastAir=null;place=null;zone=TimeZoneInfo.Local;UpdateClock();dashboard.Update("Weather","Locating...");
   try{var result=await locationService.Resolve(settings.Location,token);if(token.IsCancellationRequested)return;place=result;ApplyZone(result.Zone);EnvironmentDetails.Text=result.Name+"\nLoading weather...";if(settings.Enabled("Weather"))StartWeather();}
   catch(OperationCanceledException)when(token.IsCancellationRequested){}catch(Exception ex){if(!token.IsCancellationRequested){dashboard.Update("Weather","Unavailable");EnvironmentDetails.Text="Location unavailable: "+ex.Message;}}
  }
@@ -59,6 +59,8 @@ public partial class MainWindow:Window
  private void OnNetwork(Snapshot<NetworkInfo> s){if(!settings.Enabled("Network"))return;if(s.Data!=null)lastNet=s.Data;Render();}
  private void OnLatency(Snapshot<LatencyInfo> s){if(!settings.Enabled("Network"))return;if(s.Data!=null)lastLatency=s.Data;Render();}
  private void OnWeather(Snapshot<WeatherInfo> s){if(!settings.Enabled("Weather"))return;if(s.Data!=null){lastWeather=s.Data;ApplyZone(s.Data.Zone);}Render();}
+ private void OnAir(Snapshot<AirQualityInfo> s){if(!settings.Enabled("Weather"))return;if(s.Data!=null)lastAir=s.Data;Render();}
+ private static string Fmt(double? value,string suffix)=>value is double v?$"{v:0.#}{suffix}":"Unavailable";
  private void Render()
  {
   if (lastSys is { } a)
@@ -71,6 +73,17 @@ public partial class MainWindow:Window
   if(lastNet is { } n){dashboard.Update("Network",n.Type,n.Ip);dashboard.Update("Traffic",$"{n.DownMbps:0.00} Mbps",$"Up {n.UpMbps:0.00} Mbps");StatusText.Text=n.Type=="Offline"?"NETWORK OFFLINE":"SYSTEM ONLINE";NetworkDetails.Text=$"Adapter: {n.Adapter}\nType: {n.Type}\nIPv4: {n.Ip}\nGateway: {n.Gateway}\nLink: {n.LinkMbps:0} Mbps\nWi-Fi: {n.WifiSignal}\nDownload: {n.DownMbps:0.000} Mbps\nUpload: {n.UpMbps:0.000} Mbps\nPing: {lastLatency?.Result??"Pending"}";}
   if(lastLatency is { } l){dashboard.Update("Latency",l.Result,l.Target);if(lastNet!=null)NetworkDetails.Text+="\nLatency: "+l.Result;}
   if(lastWeather is { } w){dashboard.Update("Weather",$"{w.Temp:0}°F",w.Condition+$" · Feels {w.Feels:0}°F");EnvironmentDetails.Text=$"{place?.Name}\n{w.Temp:0}°F · {w.Condition}\nFeels {w.Feels:0}°F";}
+  if(lastWeather is { } wx)
+  {
+   dashboard.Update("Humidity",wx.Humidity is double h?$"{h:0}%":"N/A",wx.DewPoint is double dp?$"Dew point {dp:0}F":"");
+   dashboard.Update("Wind",wx.WindMph is double wind?$"{wind:0} mph":"N/A",wx.WindDirection is double wd?$"Direction {wd:0} degrees":"");
+   dashboard.Update("UV",wx.Days is {Count:>0}?$"{wx.Days[0].Uv:0.0}":"N/A","Today's forecast max");
+   EnvironmentDetails.Text=$"{place?.Name}\n{wx.Temp:0}F | {wx.Condition} | Feels {wx.Feels:0}F\nHumidity: {Fmt(wx.Humidity,"%")}; Dew point: {Fmt(wx.DewPoint,"F")}\nWind: {Fmt(wx.WindMph," mph")}, direction {Fmt(wx.WindDirection," degrees")}\nPressure: {Fmt(wx.PressureHpa," hPa")}\nSunrise: {(wx.Days is {Count:>0}?wx.Days[0].Sunrise:"N/A")}\nSunset: {(wx.Days is {Count:>0}?wx.Days[0].Sunset:"N/A")}";
+   HourlyDetails.Text=wx.Hours is {Count:>0}?string.Join("\n",wx.Hours.Select(hr=>$"{hr.Time}: {hr.Temperature:0}F | Rain {hr.PrecipitationProbability:0}%")):"Unavailable";
+   DailyDetails.Text=wx.Days is {Count:>0}?string.Join("\n",wx.Days.Select(d=>$"{d.Date}: {d.High:0}F / {d.Low:0}F | UV {d.Uv:0.0}")):"Unavailable";
+  }
+  if(lastAir is { } aq){dashboard.Update("AQI",aq.UsAqi is double aqi?$"{aqi:0}":"N/A","US AQI");AirDetails.Text=$"US AQI: {Fmt(aq.UsAqi,"")}\nPM2.5: {Fmt(aq.Pm25," ug/m3")}";}
+
  }
  private async void Save_Click(object sender,RoutedEventArgs e)
  {

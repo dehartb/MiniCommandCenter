@@ -26,7 +26,7 @@ public sealed class SettingsStore
    if(O(root,"Modules") is JsonElement mods)foreach(var m in mods.EnumerateObject())if(m.Value.ValueKind==JsonValueKind.Object&&B(m.Value,"Enabled") is bool on)s.Modules[m.Name]=new(){Enabled=on};
    if(O(root,"Dashboard") is JsonElement dash&&dash.TryGetProperty("Widgets",out var a)&&a.ValueKind==JsonValueKind.Array)
    {
-    var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Clock","Weather","CPU","Memory","Network","Traffic","Latency"};
+    var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Clock","Weather","CPU","Memory","Network","Traffic","Latency","Humidity","Wind","UV","AQI"};
     s.Dashboard.Widgets=a.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()!).Where(allowed.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
    }
    if(s.Location.UseZipOverride&&!ValidZip(s.Location.ZipCode))s.Location.UseZipOverride=false;
