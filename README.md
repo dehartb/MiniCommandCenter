@@ -1,13 +1,12 @@
 # MiniCommandCenter
 
-## V9.1 Weather Icons
+## V9.2 Overview Layout
 
-- Offline weather symbols on the Overview weather widget, current conditions, hourly forecast, and seven-day forecast.
-- Current and hourly symbols distinguish day/night where Open-Meteo provides `is_day`.
-- Open-Meteo WMO weather codes determine icons; missing/unknown codes show a diamond.
-- Uses Windows Segoe UI Symbol font rather than a third-party asset pack. No icon downloads or added licensing requirements.
-- All V9 features and the six-project architecture remain.
-- Windows compilation and live API responses have not been verified here.
+- Edit Layout button on Overview enables touch-friendly left/right reordering.
+- Save Layout persists widget order in existing JSON settings.
+- Preserves V9.1 offline weather symbols and V9 LOCAL features.
+- Drag and drop and resizing remain future enhancements.
+- Windows compilation and runtime not verified in this environment.
 
 
 ## V9: Traffic & Local Intelligence

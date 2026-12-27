@@ -116,7 +116,7 @@ public partial class MainWindow:Window
   if(lastWeather is { } w){dashboard.Update("Weather",$"{w.Temp:0}°F",w.Condition+$" · Feels {w.Feels:0}°F");EnvironmentDetails.Text=$"{place?.Name}\n{w.Temp:0}°F · {w.Condition}\nFeels {w.Feels:0}°F";}
   if(lastWeather is { } wx)
   {
-   string currentIcon=WeatherSymbols.For(wx.WeatherCode,wx.IsDay);CurrentWeatherIcon.Text=currentIcon;dashboard.UpdateIcon("Weather",currentIcon);
+   var symbol=WeatherSymbols.For(wx.WeatherCode,wx.IsDay);CurrentWeatherIcon.Text=symbol;dashboard.UpdateIcon("Weather",symbol);
    dashboard.Update("Humidity",wx.Humidity is double h?$"{h:0}%":"N/A",wx.DewPoint is double dp?$"Dew point {dp:0}F":"");
    dashboard.Update("Wind",wx.WindMph is double wind?$"{wind:0} mph":"N/A",wx.WindDirection is double wd?$"Direction {wd:0} degrees":"");
    dashboard.Update("UV",wx.Days is {Count:>0}?$"{wx.Days[0].Uv:0.0}":"N/A","Today's forecast max");
@@ -149,13 +149,22 @@ public partial class MainWindow:Window
   if(next.Location.UseZipOverride&&!SettingsStore.ValidZip(next.Location.ZipCode)){SettingsMessage.Text="ZIP must be five digits.";return;}
   if(!SettingsStore.ValidTarget(next.Network.PingTarget)){SettingsMessage.Text="Invalid ping target.";return;}
   next.Modules["System"].Enabled=SystemCheck.IsChecked==true;next.Modules["Weather"].Enabled=WeatherCheck.IsChecked==true;next.Modules["Network"].Enabled=NetworkCheck.IsChecked==true;
-  next.Dashboard.Widgets=WidgetChecks().Where(x=>x.Item2.IsChecked==true).Select(x=>x.Item1).ToList();
+  next.Dashboard.Widgets=dashboard.Widgets.Select(w=>w.Id).Where(id=>WidgetChecks().Any(x=>x.Item1==id&&x.Item2.IsChecked==true)).Concat(WidgetChecks().Where(x=>x.Item2.IsChecked==true).Select(x=>x.Item1)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
   try{store.Save(next);}catch(Exception ex){SettingsMessage.Text="Save failed: "+ex.Message;return;}
   bool locationChanged=settings.Location.UseZipOverride!=next.Location.UseZipOverride||settings.Location.ZipCode!=next.Location.ZipCode;
   settings=next;dashboard.Rebuild(settings);SetClockInterval();UpdateClock();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);ApplyModules();Render();SettingsMessage.Text="Saved and applied.";
   if(locationChanged)await ResolveLocation();
  }
  private void Show(ScrollViewer selected){foreach(var p in new[]{OverviewPage,SystemsPage,EnvironmentPage,TrackingPage,LocalPage,SettingsPage,LaunchPage})p.Visibility=p==selected?Visibility.Visible:Visibility.Collapsed;}
+ private void EditLayout_Click(object sender,RoutedEventArgs e)
+ {
+  if(!dashboard.IsEditing){dashboard.IsEditing=true;EditLayoutButton.Content="SAVE LAYOUT";return;}
+  settings.Dashboard.Widgets=dashboard.Widgets.Select(w=>w.Id).ToList();
+  try{store.Save(settings);dashboard.IsEditing=false;EditLayoutButton.Content="EDIT LAYOUT";SettingsMessage.Text="Widget layout saved.";}
+  catch(Exception ex){MessageBox.Show("Unable to save layout: "+ex.Message,"MiniCommandCenter");}
+ }
+ private void MoveLeft_Click(object sender,RoutedEventArgs e){if(sender is Button b&&b.Tag is string id)dashboard.Move(id,-1);}
+ private void MoveRight_Click(object sender,RoutedEventArgs e){if(sender is Button b&&b.Tag is string id)dashboard.Move(id,1);}
  private void Overview_Click(object sender,RoutedEventArgs e)=>Show(OverviewPage);
  private void Systems_Click(object sender,RoutedEventArgs e)=>Show(SystemsPage);
  private void Environment_Click(object sender,RoutedEventArgs e)=>Show(EnvironmentPage);
