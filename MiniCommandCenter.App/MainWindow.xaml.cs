@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
@@ -60,6 +61,24 @@ public partial class MainWindow:Window
  private void OnLatency(Snapshot<LatencyInfo> s){if(!settings.Enabled("Network"))return;if(s.Data!=null)lastLatency=s.Data;Render();}
  private void OnWeather(Snapshot<WeatherInfo> s){if(!settings.Enabled("Weather"))return;if(s.Data!=null){lastWeather=s.Data;ApplyZone(s.Data.Zone);}Render();}
  private void OnAir(Snapshot<AirQualityInfo> s){if(!settings.Enabled("Weather"))return;if(s.Data!=null)lastAir=s.Data;Render();}
+ private static string FormatHour(string iso)
+ {
+  return DateTime.TryParseExact(iso,"yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var time)
+   ?time.ToString("h tt",CultureInfo.GetCultureInfo("en-US"))
+   :iso;
+ }
+ private static string FormatDay(string iso)
+ {
+  return DateTime.TryParseExact(iso,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)
+   ?date.ToString("ddd, MMM d",CultureInfo.GetCultureInfo("en-US"))
+   :iso;
+ }
+ private static string FormatLocalTime(string iso)
+ {
+  return DateTime.TryParseExact(iso,"yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var time)
+   ?time.ToString("h:mm tt",CultureInfo.GetCultureInfo("en-US"))
+   :iso;
+ }
  private static string Fmt(double? value,string suffix)=>value is double v?$"{v:0.#}{suffix}":"Unavailable";
  private void Render()
  {
@@ -78,9 +97,9 @@ public partial class MainWindow:Window
    dashboard.Update("Humidity",wx.Humidity is double h?$"{h:0}%":"N/A",wx.DewPoint is double dp?$"Dew point {dp:0}F":"");
    dashboard.Update("Wind",wx.WindMph is double wind?$"{wind:0} mph":"N/A",wx.WindDirection is double wd?$"Direction {wd:0} degrees":"");
    dashboard.Update("UV",wx.Days is {Count:>0}?$"{wx.Days[0].Uv:0.0}":"N/A","Today's forecast max");
-   EnvironmentDetails.Text=$"{place?.Name}\n{wx.Temp:0}F | {wx.Condition} | Feels {wx.Feels:0}F\nHumidity: {Fmt(wx.Humidity,"%")}; Dew point: {Fmt(wx.DewPoint,"F")}\nWind: {Fmt(wx.WindMph," mph")}, direction {Fmt(wx.WindDirection," degrees")}\nPressure: {Fmt(wx.PressureHpa," hPa")}\nSunrise: {(wx.Days is {Count:>0}?wx.Days[0].Sunrise:"N/A")}\nSunset: {(wx.Days is {Count:>0}?wx.Days[0].Sunset:"N/A")}";
-   HourlyDetails.Text=wx.Hours is {Count:>0}?string.Join("\n",wx.Hours.Select(hr=>$"{hr.Time}: {hr.Temperature:0}F | Rain {hr.PrecipitationProbability:0}%")):"Unavailable";
-   DailyDetails.Text=wx.Days is {Count:>0}?string.Join("\n",wx.Days.Select(d=>$"{d.Date}: {d.High:0}F / {d.Low:0}F | UV {d.Uv:0.0}")):"Unavailable";
+   EnvironmentDetails.Text=$"{place?.Name}\n{wx.Temp:0}F | {wx.Condition} | Feels {wx.Feels:0}F\nHumidity: {Fmt(wx.Humidity,"%")}; Dew point: {Fmt(wx.DewPoint,"F")}\nWind: {Fmt(wx.WindMph," mph")}, direction {Fmt(wx.WindDirection," degrees")}\nPressure: {Fmt(wx.PressureHpa," hPa")}\nSunrise: {(wx.Days is {Count:>0}?FormatLocalTime(wx.Days[0].Sunrise):"N/A")}\nSunset: {(wx.Days is {Count:>0}?FormatLocalTime(wx.Days[0].Sunset):"N/A")}";
+   HourlyDetails.Text=wx.Hours is {Count:>0}?string.Join("\n",wx.Hours.Select(hr=>$"{FormatHour(hr.Time)}  {hr.Temperature:0}°F | Rain {hr.PrecipitationProbability:0}%")):"Unavailable";
+   DailyDetails.Text=wx.Days is {Count:>0}?string.Join("\n",wx.Days.Select(d=>$"{FormatDay(d.Date)}  {d.High:0}° / {d.Low:0}°  | UV {d.Uv:0.0}")):"Unavailable";
   }
   if(lastAir is { } aq){dashboard.Update("AQI",aq.UsAqi is double aqi?$"{aqi:0}":"N/A","US AQI");AirDetails.Text=$"US AQI: {Fmt(aq.UsAqi,"")}\nPM2.5: {Fmt(aq.Pm25," ug/m3")}";}
 
