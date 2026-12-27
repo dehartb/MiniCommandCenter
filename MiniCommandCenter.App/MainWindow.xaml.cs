@@ -11,7 +11,7 @@ public partial class MainWindow:Window
 {
  private readonly SettingsStore store=new();private AppSettings settings;
  private readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(12)};
- private readonly LocationService locationService;private readonly DisplayAwake awake=new();private readonly DashboardVM dashboard;
+ private readonly LocationService locationService;private readonly DisplayAwake awake=new();private readonly ScreensaverGuard screensaver=new();private readonly DashboardVM dashboard;
  private readonly DispatcherTimer clockTimer=new();private CancellationTokenSource locationCts=new();
  private Scheduler<SystemInfo>? sys;private Scheduler<NetworkInfo>? net;private Scheduler<LatencyInfo>? latency;private Scheduler<WeatherInfo>? weather;
  private LocationInfo? place;private TimeZoneInfo zone=TimeZoneInfo.Local;
@@ -21,12 +21,12 @@ public partial class MainWindow:Window
  {
   InitializeComponent();settings=store.Load();locationService=new(http);dashboard=new(settings);DataContext=dashboard;LoadControls();
   clockTimer.Tick+=(_,_)=>UpdateClock();SetClockInterval();clockTimer.Start();UpdateClock();
-  Loaded+=async (_,_)=>{ApplyModules();awake.Set(settings.General.KeepDisplayAwake);await ResolveLocation();if(settings.General.StartFullscreen)ToggleFullscreen();};
-  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();locationCts.Cancel();awake.Set(false);http.Dispose();};
+  Loaded+=async (_,_)=>{ApplyModules();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);await ResolveLocation();if(settings.General.StartFullscreen)ToggleFullscreen();};
+  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();locationCts.Cancel();awake.Set(false);screensaver.Dispose();http.Dispose();};
  }
  private void LoadControls()
  {
-  SecondsCheck.IsChecked=settings.General.ShowSeconds;FullscreenCheck.IsChecked=settings.General.StartFullscreen;AwakeCheck.IsChecked=settings.General.KeepDisplayAwake;
+  SecondsCheck.IsChecked=settings.General.ShowSeconds;FullscreenCheck.IsChecked=settings.General.StartFullscreen;AwakeCheck.IsChecked=settings.General.KeepDisplayAwake;ScreensaverCheck.IsChecked=settings.General.PreventScreensaver;
   ZipCheck.IsChecked=settings.Location.UseZipOverride;ZipBox.Text=settings.Location.ZipCode;ZipChanged(this,new RoutedEventArgs());
   SystemCheck.IsChecked=settings.Enabled("System");WeatherCheck.IsChecked=settings.Enabled("Weather");NetworkCheck.IsChecked=settings.Enabled("Network");
   PingCheck.IsChecked=settings.Network.EnableLatency;PingBox.Text=settings.Network.PingTarget;
@@ -66,7 +66,7 @@ public partial class MainWindow:Window
    string uptime = $"{(int)a.Uptime.TotalDays}d {a.Uptime.Hours}h {a.Uptime.Minutes}m";
    dashboard.Update("CPU", $"{a.Cpu:0}%");
    dashboard.Update("Memory", $"{a.UsedRam:0.0}/{a.TotalRam:0.0} GB");
-   SystemDetails.Text = $"CPU: {a.Cpu:0}%\nRAM: {a.UsedRam:0.0}/{a.TotalRam:0.0} GB\nSystem drive: {a.UsedDisk:0.0}/{a.TotalDisk:0.0} GB\nUptime: {uptime}";
+   SystemDetails.Text = $"CPU: {a.Cpu:0}%\nLogical processors: {Environment.ProcessorCount}\nRAM: {a.UsedRam:0.0}/{a.TotalRam:0.0} GB\nRAM available: {Math.Max(0,a.TotalRam-a.UsedRam):0.0} GB\nSystem drive: {a.UsedDisk:0.0}/{a.TotalDisk:0.0} GB\nDrive free: {Math.Max(0,a.TotalDisk-a.UsedDisk):0.0} GB\nUptime: {uptime}";
   }
   if(lastNet is { } n){dashboard.Update("Network",n.Type,n.Ip);dashboard.Update("Traffic",$"{n.DownMbps:0.00} Mbps",$"Up {n.UpMbps:0.00} Mbps");StatusText.Text=n.Type=="Offline"?"NETWORK OFFLINE":"SYSTEM ONLINE";NetworkDetails.Text=$"Adapter: {n.Adapter}\nType: {n.Type}\nIPv4: {n.Ip}\nGateway: {n.Gateway}\nLink: {n.LinkMbps:0} Mbps\nWi-Fi: {n.WifiSignal}\nDownload: {n.DownMbps:0.000} Mbps\nUpload: {n.UpMbps:0.000} Mbps\nPing: {lastLatency?.Result??"Pending"}";}
   if(lastLatency is { } l){dashboard.Update("Latency",l.Result,l.Target);if(lastNet!=null)NetworkDetails.Text+="\nLatency: "+l.Result;}
@@ -74,7 +74,7 @@ public partial class MainWindow:Window
  }
  private async void Save_Click(object sender,RoutedEventArgs e)
  {
-  var next=new AppSettings();next.General.ShowSeconds=SecondsCheck.IsChecked==true;next.General.StartFullscreen=FullscreenCheck.IsChecked==true;next.General.KeepDisplayAwake=AwakeCheck.IsChecked==true;
+  var next=new AppSettings();next.General.ShowSeconds=SecondsCheck.IsChecked==true;next.General.StartFullscreen=FullscreenCheck.IsChecked==true;next.General.KeepDisplayAwake=AwakeCheck.IsChecked==true;next.General.PreventScreensaver=ScreensaverCheck.IsChecked==true;
   next.Location.UseZipOverride=ZipCheck.IsChecked==true;next.Location.ZipCode=ZipBox.Text.Trim();next.Network.EnableLatency=PingCheck.IsChecked==true;next.Network.PingTarget=PingBox.Text.Trim();
   if(next.Location.UseZipOverride&&!SettingsStore.ValidZip(next.Location.ZipCode)){SettingsMessage.Text="ZIP must be five digits.";return;}
   if(!SettingsStore.ValidTarget(next.Network.PingTarget)){SettingsMessage.Text="Invalid ping target.";return;}
@@ -82,7 +82,7 @@ public partial class MainWindow:Window
   next.Dashboard.Widgets=WidgetChecks().Where(x=>x.Item2.IsChecked==true).Select(x=>x.Item1).ToList();
   try{store.Save(next);}catch(Exception ex){SettingsMessage.Text="Save failed: "+ex.Message;return;}
   bool locationChanged=settings.Location.UseZipOverride!=next.Location.UseZipOverride||settings.Location.ZipCode!=next.Location.ZipCode;
-  settings=next;dashboard.Rebuild(settings);SetClockInterval();UpdateClock();awake.Set(settings.General.KeepDisplayAwake);ApplyModules();Render();SettingsMessage.Text="Saved and applied.";
+  settings=next;dashboard.Rebuild(settings);SetClockInterval();UpdateClock();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);ApplyModules();Render();SettingsMessage.Text="Saved and applied.";
   if(locationChanged)await ResolveLocation();
  }
  private void Show(ScrollViewer selected){foreach(var p in new[]{OverviewPage,SystemsPage,EnvironmentPage,SettingsPage,LaunchPage})p.Visibility=p==selected?Visibility.Visible:Visibility.Collapsed;}

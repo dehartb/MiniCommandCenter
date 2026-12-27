@@ -20,7 +20,7 @@ public sealed class SettingsStore
    static bool? B(JsonElement e,string n)=>e.TryGetProperty(n,out var x)?x.ValueKind switch{JsonValueKind.True=>true,JsonValueKind.False=>false,_=>null}:null;
    static string? S(JsonElement e,string n)=>e.TryGetProperty(n,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
    var g=O(root,"General")??root;var l=O(root,"Location")??root;
-   s.General.ShowSeconds=B(g,"ShowSeconds")??false;s.General.StartFullscreen=B(g,"StartFullscreen")??false;s.General.KeepDisplayAwake=B(g,"KeepDisplayAwake")??B(root,"KeepDisplayAwake")??false;
+   s.General.ShowSeconds=B(g,"ShowSeconds")??false;s.General.StartFullscreen=B(g,"StartFullscreen")??false;s.General.KeepDisplayAwake=B(g,"KeepDisplayAwake")??B(root,"KeepDisplayAwake")??false;s.General.PreventScreensaver=B(g,"PreventScreensaver")??B(root,"PreventScreensaver")??true;
    s.Location.UseZipOverride=B(l,"UseZipOverride")??false;s.Location.ZipCode=S(l,"ZipCode")??"";
    var n=O(root,"Network")??root;s.Network.EnableLatency=B(n,"EnableLatency")??true;s.Network.PingTarget=S(n,"PingTarget")??"1.1.1.1";
    if(O(root,"Modules") is JsonElement mods)foreach(var m in mods.EnumerateObject())if(m.Value.ValueKind==JsonValueKind.Object&&B(m.Value,"Enabled") is bool on)s.Modules[m.Name]=new(){Enabled=on};
