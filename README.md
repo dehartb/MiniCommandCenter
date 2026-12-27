@@ -1,5 +1,31 @@
 # MiniCommandCenter
 
+## V10.1.1 Dropdown Contrast Correction
+
+- Explicitly overrides inherited white TextBlock foreground inside all three dropdowns, including selected display and popup content.
+- Sets dark text and white backgrounds directly on ComboBoxItem instances.
+- Retains expanded airline lookup and all existing features.
+
+
+## V10.1 Dropdown Contrast and Airline Lookup
+
+- Shared high-contrast ComboBox style for Tracking and Settings, with dark text on light backgrounds and highlighted popup items.
+- Extended offline airline-prefix lookup with more international, US, and cargo operators, using FAA/ICAO designator references.
+- Names are inferred from callsigns and not verified aircraft operators. Unknown remains the fallback.
+- No changes to the six-project architecture, polling intervals, or saved settings.
+- Windows compilation and runtime appearance still require testing.
+
+
+## V10 Aviation Enhancements
+
+- Local callsign-prefix lookup for a curated set of airlines. Labels are inferred and may be incorrect; unknown callsigns remain visible.
+- Tracking aircraft list now shows operator (when inferred), callsign, distance, altitude, speed, and heading.
+- Sort by nearest, highest altitude, or fastest; filter by recognized operator or other/unknown.
+- No airline logos or commercial/private classification in this release. Interactive map remains on backlog.
+- No extra network requests for airline identification. Six-project architecture and V9.2 widgets preserved.
+- Windows compilation and live API behavior not verified in this environment.
+
+
 ## V9.2 Overview Layout
 
 - Edit Layout button on Overview enables touch-friendly left/right reordering.
@@ -113,3 +139,7 @@ Core/Configuration contains AppSettings and each options type. Core/Interfaces c
 
 If upgrading an existing solution, use this entire clean solution rather than copying files over an older folder. Back up `%LOCALAPPDATA%\MiniCommandCenter\settings.json` before running.
 
+
+## V10.1.2
+- Removed the implicit global TextBlock foreground override that forced ComboBox display text white; window content inherits white while dropdowns use dark text.
+- Settings displays version 10.1.2. JSON writes LastSavedByVersion on each save; SchemaVersion remains independent.

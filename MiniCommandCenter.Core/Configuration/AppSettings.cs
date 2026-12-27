@@ -2,6 +2,7 @@ namespace MiniCommandCenter.Core;
 public sealed class AppSettings
 {
  public int SchemaVersion {get;set;}=3;
+ public string LastSavedByVersion {get;set;}="";
  public GeneralOptions General {get;set;}=new();
  public LocationOptions Location {get;set;}=new();
  public NetworkOptions Network {get;set;}=new();

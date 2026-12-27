@@ -19,6 +19,7 @@ public sealed class SettingsStore
    static JsonElement? O(JsonElement e,string n)=>e.TryGetProperty(n,out var x)&&x.ValueKind==JsonValueKind.Object?x:null;
    static bool? B(JsonElement e,string n)=>e.TryGetProperty(n,out var x)?x.ValueKind switch{JsonValueKind.True=>true,JsonValueKind.False=>false,_=>null}:null;
    static string? S(JsonElement e,string n)=>e.TryGetProperty(n,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
+   s.LastSavedByVersion=S(root,"LastSavedByVersion")??"";
    var g=O(root,"General")??root;var l=O(root,"Location")??root;
    s.General.ShowSeconds=B(g,"ShowSeconds")??false;s.General.StartFullscreen=B(g,"StartFullscreen")??false;s.General.KeepDisplayAwake=B(g,"KeepDisplayAwake")??B(root,"KeepDisplayAwake")??false;s.General.PreventScreensaver=B(g,"PreventScreensaver")??B(root,"PreventScreensaver")??true;
    s.Location.UseZipOverride=B(l,"UseZipOverride")??false;s.Location.ZipCode=S(l,"ZipCode")??"";
@@ -43,6 +44,7 @@ public sealed class SettingsStore
  }
  public void Save(AppSettings s)
  {
+  s.LastSavedByVersion=AppVersion.Current;
   Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);var temp=FilePath+".tmp";
   File.WriteAllText(temp,JsonSerializer.Serialize(s,new JsonSerializerOptions{WriteIndented=true}));
   if(File.Exists(FilePath))File.Copy(FilePath,FilePath+".bak",true);

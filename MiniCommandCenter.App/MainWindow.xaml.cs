@@ -133,8 +133,23 @@ public partial class MainWindow:Window
   if(lastAircraft is { } a)
   {
    dashboard.Update("Aircraft",a.Nearby.Count.ToString(),$"Within {a.RadiusMiles} miles");
-   AircraftDetails.Text=$"{a.Nearby.Count} aircraft within {a.RadiusMiles} miles\n"+
-    (a.Nearby.Count==0?"No reported aircraft in range":string.Join("\n",a.Nearby.Take(15).Select(x=>$"{x.Callsign}: {x.DistanceMiles:0.0} mi | Alt {(x.AltitudeFeet is double alt?$"{alt:0} ft":"N/A")} | {(x.SpeedMph is double speed?$"{speed:0} mph":"N/A")}")));
+   IEnumerable<Aircraft> rows=a.Nearby;
+   int filter=AircraftFilter?.SelectedIndex??0;
+   if(filter==1)rows=rows.Where(x=>AirlineLookup.Identify(x.Callsign)!=null);
+   if(filter==2)rows=rows.Where(x=>AirlineLookup.Identify(x.Callsign)==null);
+   rows=(AircraftSort?.SelectedIndex??0) switch
+   {
+    1=>rows.OrderByDescending(x=>x.AltitudeFeet??double.MinValue),
+    2=>rows.OrderByDescending(x=>x.SpeedMph??double.MinValue),
+    _=>rows.OrderBy(x=>x.DistanceMiles)
+   };
+   var selected=rows.Take(30).ToList();
+   AircraftDetails.Text=$"{a.Nearby.Count} reported within {a.RadiusMiles} miles; {selected.Count} displayed\n"+
+    (selected.Count==0?"No matching aircraft":string.Join("\n\n",selected.Select(x=>
+     $"{(AirlineLookup.Identify(x.Callsign) is string airline?airline+" (inferred)":"Operator unknown")} | {x.Callsign}\n"+
+     $"Distance {x.DistanceMiles:0.0} mi | Alt {(x.AltitudeFeet is double alt?$"{alt:0} ft":"N/A")}\n"+
+     $"Speed {(x.SpeedMph is double speed?$"{speed:0} mph":"N/A")} | Heading {(x.HeadingDegrees is double heading?$"{heading:0}°":"N/A")}")));
+
   }
   if(lastIss is { } i)
   {
@@ -168,6 +183,7 @@ public partial class MainWindow:Window
  private void Overview_Click(object sender,RoutedEventArgs e)=>Show(OverviewPage);
  private void Systems_Click(object sender,RoutedEventArgs e)=>Show(SystemsPage);
  private void Environment_Click(object sender,RoutedEventArgs e)=>Show(EnvironmentPage);
+ private void AircraftOptions_Changed(object sender,SelectionChangedEventArgs e){if(AircraftDetails!=null&&lastAircraft!=null)RenderTracking();}
  private void Tracking_Click(object sender,RoutedEventArgs e)=>Show(TrackingPage);
  private void Local_Click(object sender,RoutedEventArgs e)=>Show(LocalPage);
  private void Settings_Click(object sender,RoutedEventArgs e)=>Show(SettingsPage);
