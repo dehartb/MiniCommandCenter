@@ -116,12 +116,13 @@ public partial class MainWindow:Window
   if(lastWeather is { } w){dashboard.Update("Weather",$"{w.Temp:0}°F",w.Condition+$" · Feels {w.Feels:0}°F");EnvironmentDetails.Text=$"{place?.Name}\n{w.Temp:0}°F · {w.Condition}\nFeels {w.Feels:0}°F";}
   if(lastWeather is { } wx)
   {
+   string currentIcon=WeatherSymbols.For(wx.WeatherCode,wx.IsDay);CurrentWeatherIcon.Text=currentIcon;dashboard.UpdateIcon("Weather",currentIcon);
    dashboard.Update("Humidity",wx.Humidity is double h?$"{h:0}%":"N/A",wx.DewPoint is double dp?$"Dew point {dp:0}F":"");
    dashboard.Update("Wind",wx.WindMph is double wind?$"{wind:0} mph":"N/A",wx.WindDirection is double wd?$"Direction {wd:0} degrees":"");
    dashboard.Update("UV",wx.Days is {Count:>0}?$"{wx.Days[0].Uv:0.0}":"N/A","Today's forecast max");
    EnvironmentDetails.Text=$"{place?.Name}\n{wx.Temp:0}F | {wx.Condition} | Feels {wx.Feels:0}F\nHumidity: {Fmt(wx.Humidity,"%")}; Dew point: {Fmt(wx.DewPoint,"F")}\nWind: {Fmt(wx.WindMph," mph")}, direction {Fmt(wx.WindDirection," degrees")}\nPressure: {Fmt(wx.PressureHpa," hPa")}\nSunrise: {(wx.Days is {Count:>0}?FormatLocalTime(wx.Days[0].Sunrise):"N/A")}\nSunset: {(wx.Days is {Count:>0}?FormatLocalTime(wx.Days[0].Sunset):"N/A")}";
-   HourlyDetails.Text=wx.Hours is {Count:>0}?string.Join("\n",wx.Hours.Select(hr=>$"{FormatHour(hr.Time)}  {hr.Temperature:0}°F | Rain {hr.PrecipitationProbability:0}%")):"Unavailable";
-   DailyDetails.Text=wx.Days is {Count:>0}?string.Join("\n",wx.Days.Select(d=>$"{FormatDay(d.Date)}  {d.High:0}° / {d.Low:0}°  | UV {d.Uv:0.0}")):"Unavailable";
+   HourlyDetails.Text=wx.Hours is {Count:>0}?string.Join("\n",wx.Hours.Select(hr=>$"{WeatherSymbols.For(hr.WeatherCode,hr.IsDay)}  {FormatHour(hr.Time)}  {hr.Temperature:0}°F | Rain {hr.PrecipitationProbability:0}%")):"Unavailable";
+   DailyDetails.Text=wx.Days is {Count:>0}?string.Join("\n",wx.Days.Select(d=>$"{WeatherSymbols.For(d.WeatherCode)}  {FormatDay(d.Date)}  {d.High:0}° / {d.Low:0}°  | UV {d.Uv:0.0}")):"Unavailable";
   }
   if(lastAir is { } aq){dashboard.Update("AQI",aq.UsAqi is double aqi?$"{aqi:0}":"N/A","US AQI");AirDetails.Text=$"US AQI: {Fmt(aq.UsAqi,"")}\nPM2.5: {Fmt(aq.Pm25," ug/m3")}";}
 
