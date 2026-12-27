@@ -143,3 +143,12 @@ If upgrading an existing solution, use this entire clean solution rather than co
 ## V10.1.2
 - Removed the implicit global TextBlock foreground override that forced ComboBox display text white; window content inherits white while dropdowns use dark text.
 - Settings displays version 10.1.2. JSON writes LastSavedByVersion on each save; SchemaVersion remains independent.
+
+## V11.0 Interactive aircraft map (preview)
+The Tracking tab includes an interactive Leaflet/OpenStreetMap map with heading-oriented aircraft markers, hover/tap popups, selected-aircraft detail text, zoom and pan, and the original list below. It requires internet access for Leaflet assets and map tiles. OpenStreetMap attribution is displayed on the map. Map markers use the same 5-minute OpenSky snapshots as the list. Map/list synchronized highlighting is not yet implemented. Map visibility is a session toggle. The legacy WPF WebBrowser engine may not support modern Leaflet JavaScript on every Windows configuration; this preview is untested on Windows. WebView2 is recommended for the production implementation.
+
+## V11.0.2
+Guards legacy WebBrowser navigation against COMException 0x800700AA (resource in use), schedules navigation on dispatcher, and avoids duplicate HTML navigation. This prevents the observed crash but does not guarantee that Leaflet renders in the legacy browser; migration to WebView2 is still required.
+
+## V11.0.3: WebView2 migration
+Replaced the legacy WPF WebBrowser with Microsoft Edge WebView2. NuGet restore requires internet access; Microsoft Edge WebView2 Runtime is required on the target Windows machine. Markers communicate selection using WebView2 postMessage. The map still loads Leaflet from a CDN and OpenStreetMap tiles online. The map/list selection synchronization remains future work.

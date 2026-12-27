@@ -35,7 +35,7 @@ public sealed class AircraftProvider:IDataProvider<AircraftInfo>
    double distance=Geo.Miles(p.Lat,p.Lon,lat.Value,lon.Value);if(distance>miles)continue;
    string icao=row[0].ValueKind==JsonValueKind.String?row[0].GetString()??"":"";
    string call=row[1].ValueKind==JsonValueKind.String?row[1].GetString()?.Trim()??"":"";
-   results.Add(new(string.IsNullOrWhiteSpace(call)?icao:call,icao,distance,Num(row[7])*3.28084,Num(row[9])*2.236936,Num(row[10])));
+   results.Add(new(string.IsNullOrWhiteSpace(call)?icao:call,icao,distance,Num(row[7])*3.28084,Num(row[9])*2.236936,Num(row[10]),lat.Value,lon.Value));
   }
   return new(results.OrderBy(a=>a.DistanceMiles).Take(30).ToArray(),miles,DateTimeOffset.UtcNow);
  }

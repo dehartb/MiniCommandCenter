@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Windows.Navigation;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
@@ -128,8 +130,55 @@ public partial class MainWindow:Window
 
   RenderTracking();
  }
+ private void MapToggle_Changed(object sender,RoutedEventArgs e)
+ {
+  if(AircraftMapPanel!=null)AircraftMapPanel.Visibility=ShowAircraftMap.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+  if(ShowAircraftMap?.IsChecked==true){InitializeAircraftMap();RenderAircraftMap();}
+ }
+ private void AircraftMap_WebMessageReceived(object? sender,Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
+ {
+  string id=e.TryGetWebMessageAsString();
+  if(lastAircraft?.Nearby.FirstOrDefault(x=>x.Icao24.Equals(id,StringComparison.OrdinalIgnoreCase)) is { } a)
+   AircraftMapSelection.Text=$"Selected: {a.Callsign} | {a.DistanceMiles:0.0} mi | Alt {a.AltitudeFeet:0} ft | Speed {a.SpeedMph:0} mph";
+ }
+ private bool mapReady;
+ private bool mapInitializing;
+ private async void InitializeAircraftMap()
+ {
+  if(mapReady||mapInitializing||AircraftMapBrowser==null)return;
+  mapInitializing=true;
+  try
+  {
+   await AircraftMapBrowser.EnsureCoreWebView2Async();
+   AircraftMapBrowser.CoreWebView2.WebMessageReceived+=AircraftMap_WebMessageReceived;
+   mapReady=true;
+   RenderAircraftMap();
+  }
+  catch(Exception ex)
+  {
+   AircraftMapSelection.Text="Map unavailable: "+ex.Message;
+  }
+  finally {mapInitializing=false;}
+ }
+ private string? lastMapHtml;
+ private void RenderAircraftMap()
+ {
+  if(AircraftMapBrowser==null||ShowAircraftMap?.IsChecked!=true||place==null)return;
+  if(!mapReady){InitializeAircraftMap();return;}
+  var points=(lastAircraft?.Nearby??Array.Empty<Aircraft>()).Where(a=>a.Latitude is >= -90 and <= 90 && a.Longitude is >= -180 and <= 180).Select(a=>new {
+   id=a.Icao24,call=a.Callsign,lat=a.Latitude,lon=a.Longitude,heading=a.HeadingDegrees??0,
+   airline=AirlineLookup.Identify(a.Callsign)??"Operator unknown",distance=a.DistanceMiles,alt=a.AltitudeFeet,speed=a.SpeedMph
+  }).ToArray();
+  string data=JsonSerializer.Serialize(points).Replace("<","\\u003c");
+  string html=AircraftMapHtml.Page(place.Lat,place.Lon,settings.Tracking.RadiusMiles,data);
+  if(html==lastMapHtml)return;
+  try { AircraftMapBrowser.NavigateToString(html); lastMapHtml=html; }
+  catch(Exception ex) { AircraftMapSelection.Text="Map navigation unavailable: "+ex.Message; }
+
+ }
  private void RenderTracking()
  {
+  RenderAircraftMap();
   if(lastAircraft is { } a)
   {
    dashboard.Update("Aircraft",a.Nearby.Count.ToString(),$"Within {a.RadiusMiles} miles");
