@@ -2,28 +2,24 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using MiniCommandCenter.Core;
 namespace MiniCommandCenter.Modules;
-public sealed class SystemProvider : IDataProvider<SystemInfo>, IModule
+public sealed class SystemProvider:IDataProvider<SystemInfo>
 {
- public string Id=>"System"; public string DisplayName=>"Windows system"; public TimeSpan Interval=>TimeSpan.FromSeconds(10);
- private ulong prevIdle,prevKernel,prevUser;
- private bool sampled;
- [StructLayout(LayoutKind.Sequential)] private struct FileTime { public uint Low,High; public ulong Value=>((ulong)High<<32)|Low; }
- [DllImport("kernel32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GetSystemTimes(out FileTime idle,out FileTime kernel,out FileTime user);
- [StructLayout(LayoutKind.Sequential)] private struct MemoryStatus { public uint Length,Load; public ulong TotalPhysical,AvailablePhysical,TotalPageFile,AvailablePageFile,TotalVirtual,AvailableVirtual,AvailableExtendedVirtual; }
- [DllImport("kernel32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+ public string Id=>"System";public TimeSpan Interval=>TimeSpan.FromSeconds(10);
+ private ulong prevI,prevK,prevU;private bool sampled;
+ [StructLayout(LayoutKind.Sequential)]private struct FT{public uint Low,High;public ulong V=>((ulong)High<<32)|Low;}
+ [DllImport("kernel32.dll")][return:MarshalAs(UnmanagedType.Bool)]private static extern bool GetSystemTimes(out FT i,out FT k,out FT u);
+ [StructLayout(LayoutKind.Sequential)]private struct Mem{public uint Length,Load;public ulong Total,Available,P1,P2,V1,V2,V3;}
+ [DllImport("kernel32.dll")][return:MarshalAs(UnmanagedType.Bool)]private static extern bool GlobalMemoryStatusEx(ref Mem m);
  public Task<SystemInfo> FetchAsync(CancellationToken ct)
  {
-  ct.ThrowIfCancellationRequested();
-  double cpu=0;
-  if(GetSystemTimes(out var idle,out var kernel,out var user))
-  {
-   if(sampled) { ulong total=kernel.Value-prevKernel+user.Value-prevUser; ulong idleDelta=idle.Value-prevIdle;cpu=total==0?0:Math.Clamp(100.0*(total-Math.Min(total,idleDelta))/total,0,100); }
-   prevIdle=idle.Value;prevKernel=kernel.Value;prevUser=user.Value;sampled=true;
+  ct.ThrowIfCancellationRequested();double cpu=0;
+  if(GetSystemTimes(out var i,out var k,out var u)){
+   if(sampled){ulong t=k.V-prevK+u.V-prevU;ulong idle=i.V-prevI;cpu=t==0?0:Math.Clamp(100.0*(t-Math.Min(t,idle))/t,0,100);}
+   prevI=i.V;prevK=k.V;prevU=u.V;sampled=true;
   }
-  var mem=new MemoryStatus { Length=(uint)Marshal.SizeOf<MemoryStatus>() };
-  if(!GlobalMemoryStatusEx(ref mem)) throw new InvalidOperationException("Memory metrics unavailable");
-  var drive=DriveInfo.GetDrives().FirstOrDefault(d=>d.IsReady && d.Name.Equals(Path.GetPathRoot(Environment.SystemDirectory),StringComparison.OrdinalIgnoreCase));
-  string network=NetworkInterface.GetAllNetworkInterfaces().Any(n=>n.OperationalStatus==OperationalStatus.Up && n.NetworkInterfaceType!=NetworkInterfaceType.Loopback && n.NetworkInterfaceType!=NetworkInterfaceType.Tunnel)?"Connected":"Disconnected";
-  return Task.FromResult(new SystemInfo(cpu,(mem.TotalPhysical-mem.AvailablePhysical)/1073741824.0,mem.TotalPhysical/1073741824.0,drive is null?0:(drive.TotalSize-drive.AvailableFreeSpace)/1073741824.0,drive is null?0:drive.TotalSize/1073741824.0,network,TimeSpan.FromMilliseconds(Environment.TickCount64)));
+  var m=new Mem{Length=(uint)Marshal.SizeOf<Mem>()};if(!GlobalMemoryStatusEx(ref m))throw new InvalidOperationException("RAM unavailable");
+  var d=DriveInfo.GetDrives().FirstOrDefault(x=>x.IsReady&&x.Name.Equals(Path.GetPathRoot(Environment.SystemDirectory),StringComparison.OrdinalIgnoreCase));
+  string net=NetworkInterface.GetAllNetworkInterfaces().Any(x=>x.OperationalStatus==OperationalStatus.Up&&x.NetworkInterfaceType!=NetworkInterfaceType.Loopback&&x.NetworkInterfaceType!=NetworkInterfaceType.Tunnel)?"Connected":"Offline";
+  return Task.FromResult(new SystemInfo(cpu,(m.Total-m.Available)/1073741824.0,m.Total/1073741824.0,d is null?0:(d.TotalSize-d.AvailableFreeSpace)/1073741824.0,d is null?0:d.TotalSize/1073741824.0,net,TimeSpan.FromMilliseconds(Environment.TickCount64)));
  }
 }

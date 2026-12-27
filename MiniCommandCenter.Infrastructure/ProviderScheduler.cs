@@ -25,7 +25,7 @@ public sealed class ProviderScheduler<T> : IDisposable
  {
   try { var data=await provider.FetchAsync(token); if(token.IsCancellationRequested)return; last=new Snapshot<T>(data,DateTimeOffset.UtcNow,DataStatus.Available); onUpdate(last); }
   catch(OperationCanceledException) when(token.IsCancellationRequested) { }
-  catch(Exception ex) { if(token.IsCancellationRequested)return; last=new Snapshot<T>(last is null ? default : last.Data,last?.UpdatedAt??DateTimeOffset.UtcNow,last is null ? DataStatus.Error : DataStatus.Stale,ex.Message);onUpdate(last); }
+  catch(Exception ex) { if(token.IsCancellationRequested)return; last=new Snapshot<T>(last is null ? default : last.Data,last?.Updated??DateTimeOffset.UtcNow,last is null ? DataStatus.Error : DataStatus.Stale,ex.Message);onUpdate(last); }
  }
  public void Stop() { var old=cts;cts=null;old?.Cancel(); /* loop disposes timer; cancellation source retained until no readers */ }
  public void Dispose()=>Stop();

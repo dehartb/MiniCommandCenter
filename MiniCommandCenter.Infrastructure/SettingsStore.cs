@@ -4,51 +4,42 @@ using MiniCommandCenter.Core;
 namespace MiniCommandCenter.Infrastructure;
 public sealed class SettingsStore
 {
- public string FilePath { get; }
- public SettingsStore(string? path = null) => FilePath = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MiniCommandCenter","settings.json");
- public static bool ValidZip(string? zip) => zip is not null && Regex.IsMatch(zip,@"^[0-9]{5}$");
+ public string FilePath {get;}
+ public SettingsStore(string? path=null)=>FilePath=path??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MiniCommandCenter","settings.json");
+ public static bool ValidZip(string? zip)=>zip is not null&&Regex.IsMatch(zip,@"^[0-9]{5}$");
+ public static bool ValidTarget(string? host)=>!string.IsNullOrWhiteSpace(host)&&host.Length<=253&&Regex.IsMatch(host,@"^[A-Za-z0-9][A-Za-z0-9.-]*$");
  public AppSettings Load()
  {
-  var result=AppSettings.Defaults();
-  if (!File.Exists(FilePath)) return result;
+  var s=new AppSettings();
   try
   {
-   using var doc=JsonDocument.Parse(File.ReadAllText(FilePath));
-   var root=doc.RootElement;
-   if(root.ValueKind!=JsonValueKind.Object) return result;
-   // Migrate V4's flat properties before applying V5 fields.
-   if(Bool(root,"ShowSeconds") is bool oldSeconds) result.General.ShowSeconds=oldSeconds;
-   if(Bool(root,"UseZipOverride") is bool oldOverride) result.Location.UseZipOverride=oldOverride;
-   if(String(root,"ZipCode") is string oldZip) result.Location.ZipCode=oldZip;
-   if(Object(root,"General") is JsonElement g) { if(Bool(g,"ShowSeconds") is bool b) result.General.ShowSeconds=b; if(Bool(g,"StartFullscreen") is bool f) result.General.StartFullscreen=f; }
-   if(Object(root,"Location") is JsonElement l) { if(Bool(l,"UseZipOverride") is bool b) result.Location.UseZipOverride=b; if(String(l,"ZipCode") is string z) result.Location.ZipCode=z; }
-   if(Object(root,"Modules") is JsonElement m)
-    foreach(var p in m.EnumerateObject()) if(p.Value.ValueKind==JsonValueKind.Object && Bool(p.Value,"Enabled") is bool b) result.Modules[p.Name]=new ModuleOptions { Enabled=b };
-   if(Object(root,"Dashboard") is JsonElement d && d.TryGetProperty("Widgets",out var a) && a.ValueKind==JsonValueKind.Array)
-   { var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {"Clock","Weather","CPU","Memory","Network"};
-     var widgets=a.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()!).Where(allowed.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-     result.Dashboard.Widgets=widgets;
+   if(!File.Exists(FilePath))return s;
+   using var doc=JsonDocument.Parse(File.ReadAllText(FilePath));var root=doc.RootElement;
+   if(root.ValueKind!=JsonValueKind.Object)return s;
+   static JsonElement? O(JsonElement e,string n)=>e.TryGetProperty(n,out var x)&&x.ValueKind==JsonValueKind.Object?x:null;
+   static bool? B(JsonElement e,string n)=>e.TryGetProperty(n,out var x)?x.ValueKind switch{JsonValueKind.True=>true,JsonValueKind.False=>false,_=>null}:null;
+   static string? S(JsonElement e,string n)=>e.TryGetProperty(n,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
+   var g=O(root,"General")??root;var l=O(root,"Location")??root;
+   s.General.ShowSeconds=B(g,"ShowSeconds")??false;s.General.StartFullscreen=B(g,"StartFullscreen")??false;s.General.KeepDisplayAwake=B(g,"KeepDisplayAwake")??B(root,"KeepDisplayAwake")??false;
+   s.Location.UseZipOverride=B(l,"UseZipOverride")??false;s.Location.ZipCode=S(l,"ZipCode")??"";
+   var n=O(root,"Network")??root;s.Network.EnableLatency=B(n,"EnableLatency")??true;s.Network.PingTarget=S(n,"PingTarget")??"1.1.1.1";
+   if(O(root,"Modules") is JsonElement mods)foreach(var m in mods.EnumerateObject())if(m.Value.ValueKind==JsonValueKind.Object&&B(m.Value,"Enabled") is bool on)s.Modules[m.Name]=new(){Enabled=on};
+   if(O(root,"Dashboard") is JsonElement dash&&dash.TryGetProperty("Widgets",out var a)&&a.ValueKind==JsonValueKind.Array)
+   {
+    var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Clock","Weather","CPU","Memory","Network","Traffic","Latency"};
+    s.Dashboard.Widgets=a.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()!).Where(allowed.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
    }
+   if(s.Location.UseZipOverride&&!ValidZip(s.Location.ZipCode))s.Location.UseZipOverride=false;
+   if(!ValidTarget(s.Network.PingTarget))s.Network.PingTarget="1.1.1.1";
   }
-  catch(JsonException) { return AppSettings.Defaults(); }
-  catch(IOException) { return AppSettings.Defaults(); }
-  catch(UnauthorizedAccessException) { return AppSettings.Defaults(); }
-  if(result.Location.UseZipOverride && !ValidZip(result.Location.ZipCode)) result.Location.UseZipOverride=false;
-  return result;
+  catch(Exception ex)when(ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException){return new();}
+  return s;
  }
- private static JsonElement? Object(JsonElement root,string name) => root.TryGetProperty(name,out var e) && e.ValueKind==JsonValueKind.Object ? e : null;
- private static bool? Bool(JsonElement root,string name) => root.TryGetProperty(name,out var e) ? e.ValueKind switch { JsonValueKind.True=>true,JsonValueKind.False=>false,_=>null } : null;
- private static string? String(JsonElement root,string name) => root.TryGetProperty(name,out var e) && e.ValueKind==JsonValueKind.String ? e.GetString() : null;
- public void Save(AppSettings settings)
+ public void Save(AppSettings s)
  {
-  Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-  string tmp=FilePath+".tmp";
-  File.WriteAllText(tmp,JsonSerializer.Serialize(settings,new JsonSerializerOptions{WriteIndented=true}));
-  if(File.Exists(FilePath))
-  {
-   try { File.Replace(tmp,FilePath,FilePath+".bak"); }
-   catch(PlatformNotSupportedException) { File.Copy(FilePath,FilePath+".bak",true); File.Move(tmp,FilePath,true); }
-  }
-  else File.Move(tmp,FilePath);
+  Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);var temp=FilePath+".tmp";
+  File.WriteAllText(temp,JsonSerializer.Serialize(s,new JsonSerializerOptions{WriteIndented=true}));
+  if(File.Exists(FilePath))File.Copy(FilePath,FilePath+".bak",true);
+  File.Move(temp,FilePath,true);
  }
 }

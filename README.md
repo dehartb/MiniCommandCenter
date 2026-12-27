@@ -1,38 +1,31 @@
-# MiniCommandCenter V5 Foundation
+# MiniCommandCenter V6.1 Modular Restoration
 
-**Visual Studio solution:** `MiniCommandCenter.sln`  
-**Target:** Windows 11, .NET 10 SDK, .NET desktop development workload.
+This is a **separate, six-project** C#/.NET 10 WPF solution. It restores the V5 modular layout and integrates network traffic, interface/address data, optional latency checks, and display-awake behavior.
 
-## What changed
-- Six projects: App (WPF shell), Core (contracts), Infrastructure (settings, scheduler, logs), Modules (system/weather/location), Widgets (catalog), Tests (console smoke tests).
-- Touch navigation: Overview, Systems, Environment, Settings, Launch. No placeholder tabs for unimplemented features.
-- Overview widgets are generated from a widget catalog and user-selected visibility settings.
-- Independent provider schedulers with cancellation and cached last-good snapshots. Modules can be disabled in Settings.
-- V4 JSON migration (flat `ShowSeconds`, `UseZipOverride`, `ZipCode`) to V5 schema 2. Missing, incomplete and corrupt JSON handled.
-- Local logging with size rotation and best-effort backup on settings writes.
-- Clock uses selected location's time zone, with optional seconds.
-- Automatic location is **approximate IP geolocation**, not GPS. ZIP override uses US 5-digit ZIP only.
-- Launch shortcuts and fullscreen retained.
+## Projects
+- App: WPF shell, views, view models and navigation
+- Core: contracts and settings models
+- Infrastructure: JSON settings migration, scheduling, display-awake
+- Modules: system, network, latency, weather and location providers
+- Widgets: dashboard widget catalog
+- Tests: basic configuration smoke test
 
-## Build
-1. Extract ZIP, open `MiniCommandCenter.sln` in Visual Studio.
-2. Set `MiniCommandCenter.App` as startup project, press F5.
-3. Run `MiniCommandCenter.Tests` separately for configuration smoke tests.
+## Install
+1. Extract into a NEW directory; do not overwrite your working V5 installation.
+2. Open `MiniCommandCenter.sln` in Visual Studio with the .NET 10 SDK and .NET desktop development workload.
+3. Select `MiniCommandCenter.App` as startup project, build, run.
+4. Configure network, latency, ZIP override, widget visibility and display-awake in Settings.
 
-## Settings
-`%LOCALAPPDATA%\MiniCommandCenter\settings.json`. Old V4 file is read and migrated on next save. Existing file is backed up to `settings.json.bak` when saving.
+Settings live at `%LOCALAPPDATA%\MiniCommandCenter\settings.json`; the loader supports legacy flat settings and nested V5 settings. Back up that file before testing migration.
 
-## Scope and caveats
-- V5 is a modular **foundation**, not a dynamic plugin loader.
-- System monitoring is still basic: CPU, RAM, system drive, network connected/disconnected, uptime. Detailed network throughput, NAS, aviation, markets etc. are future modules.
-- No third-party NuGet dependencies. Composition root uses explicit constructor injection; a DI container can be added later if useful.
-- Clock updates every 30 seconds without seconds or 1 second with seconds. System metrics update every 10 seconds, weather every 15 minutes.
-- API failure keeps last successful snapshot (stale state). A full stale-age badge is deferred.
-- The app was not compiled in this Linux environment (Windows WPF SDK unavailable). XML and handler references were validated; please build/test on Windows.
-- Smart App Control may block locally compiled unsigned DLLs. Do not weaken Windows security merely to test.
+## Notes
+- Download/upload are local adapter throughput, not internet speed tests.
+- Wi-Fi signal is best effort and may show unavailable.
+- Display-awake prevents idle display sleep, but does not disable a separately configured screensaver or security lock.
+- API/network errors should leave the shell running and retain last successful readings.
+- The solution has been checked for XML syntax and packaging, **not compiled or executed on Windows** in this environment.
 
-## APIs and privacy
-- Open-Meteo: https://open-meteo.com/ (weather data attribution, CC BY 4.0; noncommercial free API terms apply).
-- Zippopotam.us: https://api.zippopotam.us/ (ZIP lookup).
-- ipwho.is: https://ipwho.is/ (approximate public-IP geolocation).
-- The JSON settings and logs stay local; automatic location and weather call the services above.
+## V6.2 Core organization
+Core/Configuration contains AppSettings and each options type. Core/Interfaces contains IDataProvider. Core/Models contains the snapshot, status and data records. The namespace remains MiniCommandCenter.Core to preserve existing callers. No duplicate declarations remain.
+
+If upgrading an existing solution, use this entire clean solution rather than copying files over an older folder. Back up `%LOCALAPPDATA%\MiniCommandCenter\settings.json` before running.
