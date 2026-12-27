@@ -23,10 +23,16 @@ public sealed class SettingsStore
    s.General.ShowSeconds=B(g,"ShowSeconds")??false;s.General.StartFullscreen=B(g,"StartFullscreen")??false;s.General.KeepDisplayAwake=B(g,"KeepDisplayAwake")??B(root,"KeepDisplayAwake")??false;s.General.PreventScreensaver=B(g,"PreventScreensaver")??B(root,"PreventScreensaver")??true;
    s.Location.UseZipOverride=B(l,"UseZipOverride")??false;s.Location.ZipCode=S(l,"ZipCode")??"";
    var n=O(root,"Network")??root;s.Network.EnableLatency=B(n,"EnableLatency")??true;s.Network.PingTarget=S(n,"PingTarget")??"1.1.1.1";
+   if(O(root,"Tracking") is JsonElement tracking)
+   {
+    if(tracking.TryGetProperty("RadiusMiles",out var radius)&&radius.TryGetInt32(out int miles))s.Tracking.RadiusMiles=miles is 25 or 50 or 100?miles:50;
+    s.Tracking.EnableAircraft=B(tracking,"EnableAircraft")??true;
+    s.Tracking.EnableIss=B(tracking,"EnableIss")??true;
+   }
    if(O(root,"Modules") is JsonElement mods)foreach(var m in mods.EnumerateObject())if(m.Value.ValueKind==JsonValueKind.Object&&B(m.Value,"Enabled") is bool on)s.Modules[m.Name]=new(){Enabled=on};
    if(O(root,"Dashboard") is JsonElement dash&&dash.TryGetProperty("Widgets",out var a)&&a.ValueKind==JsonValueKind.Array)
    {
-    var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Clock","Weather","CPU","Memory","Network","Traffic","Latency","Humidity","Wind","UV","AQI"};
+    var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Clock","Weather","CPU","Memory","Network","Traffic","Latency","Humidity","Wind","UV","AQI","Aircraft","ISS"};
     s.Dashboard.Widgets=a.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()!).Where(allowed.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
    }
    if(s.Location.UseZipOverride&&!ValidZip(s.Location.ZipCode))s.Location.UseZipOverride=false;
