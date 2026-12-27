@@ -14,16 +14,16 @@ public partial class MainWindow:Window
  private readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(12)};
  private readonly LocationService locationService;private readonly DisplayAwake awake=new();private readonly ScreensaverGuard screensaver=new();private readonly DashboardVM dashboard;
  private readonly DispatcherTimer clockTimer=new();private CancellationTokenSource locationCts=new();
- private Scheduler<SystemInfo>? sys;private Scheduler<NetworkInfo>? net;private Scheduler<LatencyInfo>? latency;private Scheduler<WeatherInfo>? weather;private Scheduler<AirQualityInfo>? air;private Scheduler<AircraftInfo>? aircraft;private Scheduler<IssInfo>? iss;
+ private Scheduler<SystemInfo>? sys;private Scheduler<NetworkInfo>? net;private Scheduler<LatencyInfo>? latency;private Scheduler<WeatherInfo>? weather;private Scheduler<AirQualityInfo>? air;private Scheduler<LocalInfo>? local;private Scheduler<AircraftInfo>? aircraft;private Scheduler<IssInfo>? iss;
  private LocationInfo? place;private TimeZoneInfo zone=TimeZoneInfo.Local;
- private SystemInfo? lastSys;private NetworkInfo? lastNet;private LatencyInfo? lastLatency;private WeatherInfo? lastWeather;private AirQualityInfo? lastAir;private AircraftInfo? lastAircraft;private IssInfo? lastIss;
+ private SystemInfo? lastSys;private NetworkInfo? lastNet;private LatencyInfo? lastLatency;private WeatherInfo? lastWeather;private AirQualityInfo? lastAir;private LocalInfo? lastLocal;private AircraftInfo? lastAircraft;private IssInfo? lastIss;
  private WindowState oldState;private WindowStyle oldStyle;private ResizeMode oldResize;private bool fullscreen;
  public MainWindow()
  {
   InitializeComponent();settings=store.Load();locationService=new(http);dashboard=new(settings);DataContext=dashboard;LoadControls();
   clockTimer.Tick+=(_,_)=>UpdateClock();SetClockInterval();clockTimer.Start();UpdateClock();
   Loaded+=async (_,_)=>{ApplyModules();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);await ResolveLocation();if(settings.General.StartFullscreen)ToggleFullscreen();};
-  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();air?.Dispose();aircraft?.Dispose();iss?.Dispose();locationCts.Cancel();awake.Set(false);screensaver.Dispose();http.Dispose();};
+  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();air?.Dispose();aircraft?.Dispose();iss?.Dispose();local?.Dispose();locationCts.Cancel();awake.Set(false);screensaver.Dispose();http.Dispose();};
  }
  private void LoadControls()
  {
@@ -34,14 +34,14 @@ public partial class MainWindow:Window
   PingCheck.IsChecked=settings.Network.EnableLatency;PingBox.Text=settings.Network.PingTarget;
   foreach(var (id,check) in WidgetChecks())check.IsChecked=settings.Dashboard.Widgets.Contains(id,StringComparer.OrdinalIgnoreCase);
  }
- private (string,CheckBox)[] WidgetChecks()=>[("Clock",ClockWidget),("Weather",WeatherWidget),("Humidity",HumidityWidget),("Wind",WindWidget),("UV",UvWidget),("AQI",AqiWidget),("Aircraft",AircraftWidget),("ISS",IssWidget),("CPU",CpuWidget),("Memory",MemoryWidget),("Network",NetworkWidget),("Traffic",TrafficWidget),("Latency",LatencyWidget)];
+ private (string,CheckBox)[] WidgetChecks()=>[("Clock",ClockWidget),("Weather",WeatherWidget),("Humidity",HumidityWidget),("Wind",WindWidget),("UV",UvWidget),("AQI",AqiWidget),("LocalTraffic",LocalTrafficWidget),("LocalAlerts",LocalAlertsWidget),("LocalQuakes",LocalQuakesWidget),("Aircraft",AircraftWidget),("ISS",IssWidget),("CPU",CpuWidget),("Memory",MemoryWidget),("Network",NetworkWidget),("Traffic",TrafficWidget),("Latency",LatencyWidget)];
  private void ZipChanged(object sender,RoutedEventArgs e){if(ZipBox!=null&&ZipCheck!=null)ZipBox.IsEnabled=ZipCheck.IsChecked==true;}
  private void SetClockInterval()=>clockTimer.Interval=TimeSpan.FromSeconds(settings.General.ShowSeconds?1:30);
  private void UpdateClock(){var now=TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,zone);dashboard.Update("Clock",now.ToString(settings.General.ShowSeconds?"h:mm:ss tt":"h:mm tt"),now.ToString("ddd, MMM d, yyyy"));}
  private void ApplyZone(string? id){if(string.IsNullOrWhiteSpace(id))return;try{zone=TimeZoneInfo.FindSystemTimeZoneById(id);UpdateClock();}catch(TimeZoneNotFoundException){}catch(InvalidTimeZoneException){}}
  private void ApplyModules()
  {
-  sys?.Stop();net?.Stop();latency?.Stop();weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();
+  sys?.Stop();net?.Stop();latency?.Stop();weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();local?.Stop();
   if(settings.Enabled("System")){sys??=new(new SystemProvider(),s=>Dispatcher.InvokeAsync(()=>OnSystem(s)));sys.Start();}
   if(settings.Enabled("Network"))
   {
@@ -49,9 +49,11 @@ public partial class MainWindow:Window
    if(settings.Network.EnableLatency){latency=new(new LatencyProvider(()=>settings.Network.PingTarget),s=>Dispatcher.InvokeAsync(()=>OnLatency(s)));latency.Start();}
   }
   if(settings.Enabled("Weather")&&place!=null)StartWeather();
-  if(place!=null)StartTracking();
+  if(place!=null){StartTracking();StartLocal();}
  }
  private void StartWeather(){weather?.Stop();air?.Stop();weather=new(new WeatherProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnWeather(s)));weather.Start();air=new(new AirQualityProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnAir(s)));air.Start();}
+ private void StartLocal(){local?.Stop();if(place==null)return;local=new(new LocalProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnLocal(s)));local.Start();}
+ private void OnLocal(Snapshot<LocalInfo> snapshot){if(snapshot.Data is { } l){lastLocal=l;Render();}else{LocalTrafficDetails.Text=LocalAlertDetails.Text=LocalQuakeDetails.Text="Local data unavailable: "+(snapshot.Error??"Unknown error");}}
  private void StartTracking()
  {
   aircraft?.Stop();iss?.Stop();
@@ -71,8 +73,8 @@ public partial class MainWindow:Window
  }
  private async Task ResolveLocation()
  {
-  locationCts.Cancel();locationCts=new();var token=locationCts.Token;weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();lastWeather=null;lastAir=null;lastAircraft=null;lastIss=null;place=null;zone=TimeZoneInfo.Local;UpdateClock();dashboard.Update("Weather","Locating...");
-  try{var result=await locationService.Resolve(settings.Location,token);if(token.IsCancellationRequested)return;place=result;ApplyZone(result.Zone);EnvironmentDetails.Text=result.Name+"\nLoading weather...";if(settings.Enabled("Weather"))StartWeather();StartTracking();}
+  locationCts.Cancel();locationCts=new();var token=locationCts.Token;weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();local?.Stop();lastLocal=null;lastWeather=null;lastAir=null;lastAircraft=null;lastIss=null;place=null;zone=TimeZoneInfo.Local;UpdateClock();dashboard.Update("Weather","Locating...");
+  try{var result=await locationService.Resolve(settings.Location,token);if(token.IsCancellationRequested)return;place=result;ApplyZone(result.Zone);EnvironmentDetails.Text=result.Name+"\nLoading weather...";if(settings.Enabled("Weather"))StartWeather();StartTracking();StartLocal();}
   catch(OperationCanceledException)when(token.IsCancellationRequested){}catch(Exception ex){if(!token.IsCancellationRequested){dashboard.Update("Weather","Unavailable");EnvironmentDetails.Text="Location unavailable: "+ex.Message;}}
  }
  private void OnSystem(Snapshot<SystemInfo> s){if(!settings.Enabled("System"))return;if(s.Data!=null)lastSys=s.Data;Render();}
@@ -108,6 +110,7 @@ public partial class MainWindow:Window
    dashboard.Update("Memory", $"{a.UsedRam:0.0}/{a.TotalRam:0.0} GB");
    SystemDetails.Text = $"CPU: {a.Cpu:0}%\nLogical processors: {Environment.ProcessorCount}\nRAM: {a.UsedRam:0.0}/{a.TotalRam:0.0} GB\nRAM available: {Math.Max(0,a.TotalRam-a.UsedRam):0.0} GB\nSystem drive: {a.UsedDisk:0.0}/{a.TotalDisk:0.0} GB\nDrive free: {Math.Max(0,a.TotalDisk-a.UsedDisk):0.0} GB\nUptime: {uptime}";
   }
+  if(lastLocal is { } loc){dashboard.Update("LocalTraffic",loc.Traffic,"FL511");dashboard.Update("LocalAlerts",loc.Alerts,"NWS");dashboard.Update("LocalQuakes",loc.Earthquakes,"USGS, 250 mi");LocalTrafficDetails.Text=loc.TrafficDetail;LocalAlertDetails.Text=loc.AlertDetail;LocalQuakeDetails.Text=loc.EarthquakeDetail;}
   if(lastNet is { } n){dashboard.Update("Network",n.Type,n.Ip);dashboard.Update("Traffic",$"{n.DownMbps:0.00} Mbps",$"Up {n.UpMbps:0.00} Mbps");StatusText.Text=n.Type=="Offline"?"NETWORK OFFLINE":"SYSTEM ONLINE";NetworkDetails.Text=$"Adapter: {n.Adapter}\nType: {n.Type}\nIPv4: {n.Ip}\nGateway: {n.Gateway}\nLink: {n.LinkMbps:0} Mbps\nWi-Fi: {n.WifiSignal}\nDownload: {n.DownMbps:0.000} Mbps\nUpload: {n.UpMbps:0.000} Mbps\nPing: {lastLatency?.Result??"Pending"}";}
   if(lastLatency is { } l){dashboard.Update("Latency",l.Result,l.Target);if(lastNet!=null)NetworkDetails.Text+="\nLatency: "+l.Result;}
   if(lastWeather is { } w){dashboard.Update("Weather",$"{w.Temp:0}°F",w.Condition+$" · Feels {w.Feels:0}°F");EnvironmentDetails.Text=$"{place?.Name}\n{w.Temp:0}°F · {w.Condition}\nFeels {w.Feels:0}°F";}
@@ -151,11 +154,12 @@ public partial class MainWindow:Window
   settings=next;dashboard.Rebuild(settings);SetClockInterval();UpdateClock();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);ApplyModules();Render();SettingsMessage.Text="Saved and applied.";
   if(locationChanged)await ResolveLocation();
  }
- private void Show(ScrollViewer selected){foreach(var p in new[]{OverviewPage,SystemsPage,EnvironmentPage,TrackingPage,SettingsPage,LaunchPage})p.Visibility=p==selected?Visibility.Visible:Visibility.Collapsed;}
+ private void Show(ScrollViewer selected){foreach(var p in new[]{OverviewPage,SystemsPage,EnvironmentPage,TrackingPage,LocalPage,SettingsPage,LaunchPage})p.Visibility=p==selected?Visibility.Visible:Visibility.Collapsed;}
  private void Overview_Click(object sender,RoutedEventArgs e)=>Show(OverviewPage);
  private void Systems_Click(object sender,RoutedEventArgs e)=>Show(SystemsPage);
  private void Environment_Click(object sender,RoutedEventArgs e)=>Show(EnvironmentPage);
  private void Tracking_Click(object sender,RoutedEventArgs e)=>Show(TrackingPage);
+ private void Local_Click(object sender,RoutedEventArgs e)=>Show(LocalPage);
  private void Settings_Click(object sender,RoutedEventArgs e)=>Show(SettingsPage);
  private void Launch_Click(object sender,RoutedEventArgs e)=>Show(LaunchPage);
  private void Launch(string target){try{Process.Start(new ProcessStartInfo(target){UseShellExecute=true});}catch(Exception ex){MessageBox.Show(ex.Message,"Launch error");}}
