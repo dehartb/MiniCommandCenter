@@ -170,3 +170,11 @@ Removed requests to the OpenStreetMap Foundation public tile servers, which reje
 - Adds a 20-second timeout to OpenSky requests and identifies HTTP failures (including rate limiting).
 - Does not change CARTO map tiles, list selection, or polling interval.
 - If the app still waits indefinitely, check whether location resolution succeeded and whether aircraft tracking is enabled.
+
+### V12 Markets
+- New MARKETS tab: FMP stock and index quotes, CoinGecko crypto prices, configurable comma-separated watchlists.
+- Both services require your own API keys in Settings. Empty keys show configuration prompts, not fabricated prices.
+- Market polling every 60 minutes; provider limits, licensing and coverage apply. Index symbols may not be available on the free FMP plan.
+- Optional Stocks and Bitcoin Overview widgets default off. Prices may be delayed and are not trading advice.
+- Keys saved in local settings JSON; do not share this file.
+- Source: https://site.financialmodelingprep.com/how-to/five-key-steps-to-integrate-fmp-apis-without-writing-a-single-line-of-code ; https://docs.coingecko.com/demo/reference/simple-price

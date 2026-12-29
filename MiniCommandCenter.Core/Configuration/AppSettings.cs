@@ -9,5 +9,6 @@ public sealed class AppSettings
  public Dictionary<string,ModuleOptions> Modules {get;set;}=new(StringComparer.OrdinalIgnoreCase){["System"]=new(),["Weather"]=new(),["Network"]=new()};
  public DashboardOptions Dashboard {get;set;}=new();
  public TrackingOptions Tracking {get;set;}=new();
+   public MarketOptions Markets {get;set;}=new();
  public bool Enabled(string id)=>Modules.TryGetValue(id,out var v)?v.Enabled:true;
 }

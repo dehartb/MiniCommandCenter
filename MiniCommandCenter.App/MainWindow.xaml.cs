@@ -16,16 +16,16 @@ public partial class MainWindow:Window
  private readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(12)};
  private readonly LocationService locationService;private readonly DisplayAwake awake=new();private readonly ScreensaverGuard screensaver=new();private readonly DashboardVM dashboard;
  private readonly DispatcherTimer clockTimer=new();private CancellationTokenSource locationCts=new();
- private Scheduler<SystemInfo>? sys;private Scheduler<NetworkInfo>? net;private Scheduler<LatencyInfo>? latency;private Scheduler<WeatherInfo>? weather;private Scheduler<AirQualityInfo>? air;private Scheduler<LocalInfo>? local;private Scheduler<AircraftInfo>? aircraft;private Scheduler<IssInfo>? iss;
+ private Scheduler<SystemInfo>? sys;private Scheduler<NetworkInfo>? net;private Scheduler<LatencyInfo>? latency;private Scheduler<WeatherInfo>? weather;private Scheduler<AirQualityInfo>? air;private Scheduler<LocalInfo>? local;private Scheduler<AircraftInfo>? aircraft;private Scheduler<IssInfo>? iss;private Scheduler<MarketInfo>? markets;
  private LocationInfo? place;private TimeZoneInfo zone=TimeZoneInfo.Local;
- private SystemInfo? lastSys;private NetworkInfo? lastNet;private LatencyInfo? lastLatency;private WeatherInfo? lastWeather;private AirQualityInfo? lastAir;private LocalInfo? lastLocal;private AircraftInfo? lastAircraft;private IssInfo? lastIss;
+ private SystemInfo? lastSys;private NetworkInfo? lastNet;private LatencyInfo? lastLatency;private WeatherInfo? lastWeather;private AirQualityInfo? lastAir;private LocalInfo? lastLocal;private AircraftInfo? lastAircraft;private IssInfo? lastIss;private MarketInfo? lastMarkets;
  private WindowState oldState;private WindowStyle oldStyle;private ResizeMode oldResize;private bool fullscreen;
  public MainWindow()
  {
   InitializeComponent();settings=store.Load();locationService=new(http);dashboard=new(settings);DataContext=dashboard;LoadControls();
   clockTimer.Tick+=(_,_)=>UpdateClock();SetClockInterval();clockTimer.Start();UpdateClock();
   Loaded+=async (_,_)=>{ApplyModules();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);await ResolveLocation();if(settings.General.StartFullscreen)ToggleFullscreen();};
-  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();air?.Dispose();aircraft?.Dispose();iss?.Dispose();local?.Dispose();locationCts.Cancel();awake.Set(false);screensaver.Dispose();http.Dispose();};
+  Closed+=(_,_)=>{clockTimer.Stop();sys?.Dispose();net?.Dispose();latency?.Dispose();weather?.Dispose();air?.Dispose();aircraft?.Dispose();iss?.Dispose();markets?.Dispose();local?.Dispose();locationCts.Cancel();awake.Set(false);screensaver.Dispose();http.Dispose();};
  }
  private void LoadControls()
  {
@@ -33,17 +33,18 @@ public partial class MainWindow:Window
   ZipCheck.IsChecked=settings.Location.UseZipOverride;ZipBox.Text=settings.Location.ZipCode;ZipChanged(this,new RoutedEventArgs());
   SystemCheck.IsChecked=settings.Enabled("System");WeatherCheck.IsChecked=settings.Enabled("Weather");NetworkCheck.IsChecked=settings.Enabled("Network");
   ShowAircraftMap.IsChecked=settings.Tracking.ShowAircraftMap;CartoKeyBox.Text=settings.Tracking.CartoApiKey;AircraftCheck.IsChecked=settings.Tracking.EnableAircraft;IssCheck.IsChecked=settings.Tracking.EnableIss;RadiusBox.SelectedIndex=settings.Tracking.RadiusMiles==25?0:settings.Tracking.RadiusMiles==100?2:1;
-  PingCheck.IsChecked=settings.Network.EnableLatency;PingBox.Text=settings.Network.PingTarget;
+  MarketsCheck.IsChecked=settings.Markets.Enabled;FmpKeyBox.Text=settings.Markets.FmpApiKey;CoinKeyBox.Text=settings.Markets.CoinGeckoApiKey;StockSymbolsBox.Text=settings.Markets.Symbols;IndexSymbolsBox.Text=settings.Markets.IndexSymbols;CryptoIdsBox.Text=settings.Markets.CryptoIds;
+    PingCheck.IsChecked=settings.Network.EnableLatency;PingBox.Text=settings.Network.PingTarget;
   foreach(var (id,check) in WidgetChecks())check.IsChecked=settings.Dashboard.Widgets.Contains(id,StringComparer.OrdinalIgnoreCase);
  }
- private (string,CheckBox)[] WidgetChecks()=>[("Clock",ClockWidget),("Weather",WeatherWidget),("Humidity",HumidityWidget),("Wind",WindWidget),("UV",UvWidget),("AQI",AqiWidget),("LocalTraffic",LocalTrafficWidget),("LocalAlerts",LocalAlertsWidget),("LocalQuakes",LocalQuakesWidget),("Aircraft",AircraftWidget),("ISS",IssWidget),("CPU",CpuWidget),("Memory",MemoryWidget),("Network",NetworkWidget),("Traffic",TrafficWidget),("Latency",LatencyWidget)];
+ private (string,CheckBox)[] WidgetChecks()=>[("Clock",ClockWidget),("Weather",WeatherWidget),("Humidity",HumidityWidget),("Wind",WindWidget),("UV",UvWidget),("AQI",AqiWidget),("LocalTraffic",LocalTrafficWidget),("LocalAlerts",LocalAlertsWidget),("LocalQuakes",LocalQuakesWidget),("Markets",MarketsWidget),("Bitcoin",BitcoinWidget),("Aircraft",AircraftWidget),("ISS",IssWidget),("CPU",CpuWidget),("Memory",MemoryWidget),("Network",NetworkWidget),("Traffic",TrafficWidget),("Latency",LatencyWidget)];
  private void ZipChanged(object sender,RoutedEventArgs e){if(ZipBox!=null&&ZipCheck!=null)ZipBox.IsEnabled=ZipCheck.IsChecked==true;}
  private void SetClockInterval()=>clockTimer.Interval=TimeSpan.FromSeconds(settings.General.ShowSeconds?1:30);
  private void UpdateClock(){var now=TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,zone);dashboard.Update("Clock",now.ToString(settings.General.ShowSeconds?"h:mm:ss tt":"h:mm tt"),now.ToString("ddd, MMM d, yyyy"));}
  private void ApplyZone(string? id){if(string.IsNullOrWhiteSpace(id))return;try{zone=TimeZoneInfo.FindSystemTimeZoneById(id);UpdateClock();}catch(TimeZoneNotFoundException){}catch(InvalidTimeZoneException){}}
  private void ApplyModules()
  {
-  sys?.Stop();net?.Stop();latency?.Stop();weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();local?.Stop();
+  sys?.Stop();net?.Stop();latency?.Stop();weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();markets?.Stop();local?.Stop();
   if(settings.Enabled("System")){sys??=new(new SystemProvider(),s=>Dispatcher.InvokeAsync(()=>OnSystem(s)));sys.Start();}
   if(settings.Enabled("Network"))
   {
@@ -52,6 +53,7 @@ public partial class MainWindow:Window
   }
   if(settings.Enabled("Weather")&&place!=null)StartWeather();
   if(place!=null){StartTracking();StartLocal();}
+    if(settings.Markets.Enabled){markets=new(new MarketProvider(http,()=>settings.Markets),v=>Dispatcher.InvokeAsync(()=>OnMarkets(v)));markets.Start();}else{IndexDetails.Text=StockDetails.Text=CryptoDetails.Text="Market tracking disabled in Settings.";}
  }
  private void StartWeather(){weather?.Stop();air?.Stop();weather=new(new WeatherProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnWeather(s)));weather.Start();air=new(new AirQualityProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnAir(s)));air.Start();}
  private void StartLocal(){local?.Stop();if(place==null)return;local=new(new LocalProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnLocal(s)));local.Start();}
@@ -69,14 +71,30 @@ public partial class MainWindow:Window
   if(snapshot.Data is { } a){lastAircraft=a;Render();if(snapshot.Status!=DataStatus.Available)AircraftDetails.Text+="\nLast update failed: "+(snapshot.Error??"Unknown error");}
   else AircraftDetails.Text="Aircraft request failed: "+(snapshot.Error??"Unknown error");
  }
- private void OnIss(Snapshot<IssInfo> snapshot)
+ private void OnMarkets(Snapshot<MarketInfo> snapshot)
+   {
+    if(snapshot.Data is { } m){lastMarkets=m;RenderMarkets();}
+    else IndexDetails.Text=StockDetails.Text=CryptoDetails.Text="Market data unavailable: "+(snapshot.Error??"Unknown error");
+   }
+   private void RenderMarkets()
+   {
+    if(lastMarkets is not { } m)return;
+    static string Format(IEnumerable<MarketQuote> items,string empty)=>items.Any()?string.Join("\n",items.Select(q=>$"{q.Symbol}: {(q.Price is double p?p.ToString("N2",CultureInfo.InvariantCulture):"N/A")}  {(q.ChangePercent is double c?$"{c:+0.##;-0.##;0}%":"")}")):empty;
+    IndexDetails.Text=Format(m.Indices,m.StockStatus);
+    StockDetails.Text=Format(m.Stocks,m.StockStatus);
+    CryptoDetails.Text=Format(m.Crypto,m.CryptoStatus);
+    dashboard.Update("Markets",m.Stocks.Count.ToString(),"Stock quotes available");
+    var btc=m.Crypto.FirstOrDefault(x=>x.Symbol=="BITCOIN");
+    dashboard.Update("Bitcoin",btc?.Price is double v?$"${v:N0}":"N/A",btc?.ChangePercent is double c?$"24h {c:+0.##;-0.##;0}%":"CoinGecko");
+   }
+   private void OnIss(Snapshot<IssInfo> snapshot)
  {
   if(snapshot.Data is { } i){lastIss=i;Render();}
   else IssDetails.Text="ISS unavailable: "+(snapshot.Error??"Unknown error");
  }
  private async Task ResolveLocation()
  {
-  locationCts.Cancel();locationCts=new();var token=locationCts.Token;weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();local?.Stop();lastLocal=null;lastWeather=null;lastAir=null;lastAircraft=null;lastIss=null;place=null;zone=TimeZoneInfo.Local;UpdateClock();dashboard.Update("Weather","Locating...");
+  locationCts.Cancel();locationCts=new();var token=locationCts.Token;weather?.Stop();air?.Stop();aircraft?.Stop();iss?.Stop();markets?.Stop();local?.Stop();lastLocal=null;lastWeather=null;lastAir=null;lastAircraft=null;lastIss=null;place=null;zone=TimeZoneInfo.Local;UpdateClock();dashboard.Update("Weather","Locating...");
   try{var result=await locationService.Resolve(settings.Location,token);if(token.IsCancellationRequested)return;place=result;ApplyZone(result.Zone);EnvironmentDetails.Text=result.Name+"\nLoading weather...";if(settings.Enabled("Weather"))StartWeather();StartTracking();StartLocal();}
   catch(OperationCanceledException)when(token.IsCancellationRequested){}catch(Exception ex){if(!token.IsCancellationRequested){dashboard.Update("Weather","Unavailable");EnvironmentDetails.Text="Location unavailable: "+ex.Message;}}
  }
@@ -282,7 +300,8 @@ public partial class MainWindow:Window
  private async void Save_Click(object sender,RoutedEventArgs e)
  {
   var next=new AppSettings();next.General.ShowSeconds=SecondsCheck.IsChecked==true;next.General.StartFullscreen=FullscreenCheck.IsChecked==true;next.General.KeepDisplayAwake=AwakeCheck.IsChecked==true;next.General.PreventScreensaver=ScreensaverCheck.IsChecked==true;
-  next.Location.UseZipOverride=ZipCheck.IsChecked==true;next.Location.ZipCode=ZipBox.Text.Trim();next.Network.EnableLatency=PingCheck.IsChecked==true;next.Network.PingTarget=PingBox.Text.Trim();next.Tracking.ShowAircraftMap=ShowAircraftMap.IsChecked==true;next.Tracking.CartoApiKey=CartoKeyBox.Text.Trim();next.Tracking.EnableAircraft=AircraftCheck.IsChecked==true;next.Tracking.EnableIss=IssCheck.IsChecked==true;next.Tracking.RadiusMiles=RadiusBox.SelectedIndex==0?25:RadiusBox.SelectedIndex==2?100:50;
+  next.Markets.Enabled=MarketsCheck.IsChecked==true;next.Markets.FmpApiKey=FmpKeyBox.Text.Trim();next.Markets.CoinGeckoApiKey=CoinKeyBox.Text.Trim();next.Markets.Symbols=StockSymbolsBox.Text.Trim();next.Markets.IndexSymbols=IndexSymbolsBox.Text.Trim();next.Markets.CryptoIds=CryptoIdsBox.Text.Trim();
+    next.Location.UseZipOverride=ZipCheck.IsChecked==true;next.Location.ZipCode=ZipBox.Text.Trim();next.Network.EnableLatency=PingCheck.IsChecked==true;next.Network.PingTarget=PingBox.Text.Trim();next.Tracking.ShowAircraftMap=ShowAircraftMap.IsChecked==true;next.Tracking.CartoApiKey=CartoKeyBox.Text.Trim();next.Tracking.EnableAircraft=AircraftCheck.IsChecked==true;next.Tracking.EnableIss=IssCheck.IsChecked==true;next.Tracking.RadiusMiles=RadiusBox.SelectedIndex==0?25:RadiusBox.SelectedIndex==2?100:50;
   if(next.Location.UseZipOverride&&!SettingsStore.ValidZip(next.Location.ZipCode)){SettingsMessage.Text="ZIP must be five digits.";return;}
   if(!SettingsStore.ValidTarget(next.Network.PingTarget)){SettingsMessage.Text="Invalid ping target.";return;}
   next.Modules["System"].Enabled=SystemCheck.IsChecked==true;next.Modules["Weather"].Enabled=WeatherCheck.IsChecked==true;next.Modules["Network"].Enabled=NetworkCheck.IsChecked==true;
@@ -292,7 +311,7 @@ public partial class MainWindow:Window
   settings=next;dashboard.Rebuild(settings);SetClockInterval();UpdateClock();awake.Set(settings.General.KeepDisplayAwake);screensaver.Set(settings.General.PreventScreensaver);ApplyModules();Render();SettingsMessage.Text="Saved and applied.";
   if(locationChanged)await ResolveLocation();
  }
- private void Show(ScrollViewer selected){foreach(var p in new[]{OverviewPage,SystemsPage,EnvironmentPage,TrackingPage,LocalPage,SettingsPage,LaunchPage})p.Visibility=p==selected?Visibility.Visible:Visibility.Collapsed;}
+ private void Show(ScrollViewer selected){foreach(var p in new[]{OverviewPage,SystemsPage,EnvironmentPage,TrackingPage,LocalPage,MarketsPage,SettingsPage,LaunchPage})p.Visibility=p==selected?Visibility.Visible:Visibility.Collapsed;}
  private void EditLayout_Click(object sender,RoutedEventArgs e)
  {
   if(!dashboard.IsEditing){dashboard.IsEditing=true;EditLayoutButton.Content="SAVE LAYOUT";return;}
@@ -308,6 +327,7 @@ public partial class MainWindow:Window
  private void AircraftOptions_Changed(object sender,SelectionChangedEventArgs e){if(AircraftDetails!=null&&lastAircraft!=null)RenderTracking();}
  private void Tracking_Click(object sender,RoutedEventArgs e)=>Show(TrackingPage);
  private void Local_Click(object sender,RoutedEventArgs e)=>Show(LocalPage);
+   private void Markets_Click(object sender,RoutedEventArgs e)=>Show(MarketsPage);
  private void Settings_Click(object sender,RoutedEventArgs e)=>Show(SettingsPage);
  private void Launch_Click(object sender,RoutedEventArgs e)=>Show(LaunchPage);
  private void Launch(string target){try{Process.Start(new ProcessStartInfo(target){UseShellExecute=true});}catch(Exception ex){MessageBox.Show(ex.Message,"Launch error");}}

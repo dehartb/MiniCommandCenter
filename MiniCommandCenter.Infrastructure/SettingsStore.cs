@@ -20,6 +20,7 @@ public sealed class SettingsStore
    static bool? B(JsonElement e,string n)=>e.TryGetProperty(n,out var x)?x.ValueKind switch{JsonValueKind.True=>true,JsonValueKind.False=>false,_=>null}:null;
    static string? S(JsonElement e,string n)=>e.TryGetProperty(n,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
    s.LastSavedByVersion=S(root,"LastSavedByVersion")??"";
+     if(O(root,"Markets") is JsonElement markets){s.Markets.Enabled=B(markets,"Enabled")??true;s.Markets.FmpApiKey=S(markets,"FmpApiKey")??"";s.Markets.CoinGeckoApiKey=S(markets,"CoinGeckoApiKey")??"";s.Markets.Symbols=S(markets,"Symbols")??s.Markets.Symbols;s.Markets.IndexSymbols=S(markets,"IndexSymbols")??s.Markets.IndexSymbols;s.Markets.CryptoIds=S(markets,"CryptoIds")??s.Markets.CryptoIds;}
    var g=O(root,"General")??root;var l=O(root,"Location")??root;
    s.General.ShowSeconds=B(g,"ShowSeconds")??false;s.General.StartFullscreen=B(g,"StartFullscreen")??false;s.General.KeepDisplayAwake=B(g,"KeepDisplayAwake")??B(root,"KeepDisplayAwake")??false;s.General.PreventScreensaver=B(g,"PreventScreensaver")??B(root,"PreventScreensaver")??true;
    s.Location.UseZipOverride=B(l,"UseZipOverride")??false;s.Location.ZipCode=S(l,"ZipCode")??"";
@@ -35,7 +36,7 @@ public sealed class SettingsStore
    if(O(root,"Modules") is JsonElement mods)foreach(var m in mods.EnumerateObject())if(m.Value.ValueKind==JsonValueKind.Object&&B(m.Value,"Enabled") is bool on)s.Modules[m.Name]=new(){Enabled=on};
    if(O(root,"Dashboard") is JsonElement dash&&dash.TryGetProperty("Widgets",out var a)&&a.ValueKind==JsonValueKind.Array)
    {
-    var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Clock","Weather","CPU","Memory","Network","Traffic","Latency","Humidity","Wind","UV","AQI","Aircraft","ISS"};
+    var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Clock","Weather","CPU","Memory","Network","Traffic","Latency","Humidity","Wind","UV","AQI","Aircraft","ISS","Markets","Bitcoin"};
     s.Dashboard.Widgets=a.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()!).Where(allowed.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
    }
    if(s.Location.UseZipOverride&&!ValidZip(s.Location.ZipCode))s.Location.UseZipOverride=false;
