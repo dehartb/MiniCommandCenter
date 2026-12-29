@@ -32,7 +32,7 @@ public partial class MainWindow:Window
   SecondsCheck.IsChecked=settings.General.ShowSeconds;FullscreenCheck.IsChecked=settings.General.StartFullscreen;AwakeCheck.IsChecked=settings.General.KeepDisplayAwake;ScreensaverCheck.IsChecked=settings.General.PreventScreensaver;
   ZipCheck.IsChecked=settings.Location.UseZipOverride;ZipBox.Text=settings.Location.ZipCode;ZipChanged(this,new RoutedEventArgs());
   SystemCheck.IsChecked=settings.Enabled("System");WeatherCheck.IsChecked=settings.Enabled("Weather");NetworkCheck.IsChecked=settings.Enabled("Network");
-  AircraftCheck.IsChecked=settings.Tracking.EnableAircraft;IssCheck.IsChecked=settings.Tracking.EnableIss;RadiusBox.SelectedIndex=settings.Tracking.RadiusMiles==25?0:settings.Tracking.RadiusMiles==100?2:1;
+  ShowAircraftMap.IsChecked=settings.Tracking.ShowAircraftMap;CartoKeyBox.Text=settings.Tracking.CartoApiKey;AircraftCheck.IsChecked=settings.Tracking.EnableAircraft;IssCheck.IsChecked=settings.Tracking.EnableIss;RadiusBox.SelectedIndex=settings.Tracking.RadiusMiles==25?0:settings.Tracking.RadiusMiles==100?2:1;
   PingCheck.IsChecked=settings.Network.EnableLatency;PingBox.Text=settings.Network.PingTarget;
   foreach(var (id,check) in WidgetChecks())check.IsChecked=settings.Dashboard.Widgets.Contains(id,StringComparer.OrdinalIgnoreCase);
  }
@@ -60,13 +60,14 @@ public partial class MainWindow:Window
  {
   aircraft?.Stop();iss?.Stop();
   if(place==null)return;
-  if(settings.Tracking.EnableAircraft){aircraft=new(new AircraftProvider(http,()=>place,()=>settings.Tracking.RadiusMiles),s=>Dispatcher.InvokeAsync(()=>OnAircraft(s)));aircraft.Start();}
+  if(settings.Tracking.EnableAircraft){AircraftDetails.Text="Connecting to aircraft provider...";aircraft=new(new AircraftProvider(http,()=>place,()=>settings.Tracking.RadiusMiles),s=>Dispatcher.InvokeAsync(()=>OnAircraft(s)));aircraft.Start();}
+  else AircraftDetails.Text="Aircraft tracking disabled in Settings.";
   if(settings.Tracking.EnableIss){iss=new(new IssProvider(http,()=>place),s=>Dispatcher.InvokeAsync(()=>OnIss(s)));iss.Start();}
  }
  private void OnAircraft(Snapshot<AircraftInfo> snapshot)
  {
-  if(snapshot.Data is { } a){lastAircraft=a;Render();}
-  else AircraftDetails.Text="Aircraft unavailable: "+(snapshot.Error??"Unknown error");
+  if(snapshot.Data is { } a){lastAircraft=a;Render();if(snapshot.Status!=DataStatus.Available)AircraftDetails.Text+="\nLast update failed: "+(snapshot.Error??"Unknown error");}
+  else AircraftDetails.Text="Aircraft request failed: "+(snapshot.Error??"Unknown error");
  }
  private void OnIss(Snapshot<IssInfo> snapshot)
  {
@@ -139,8 +140,56 @@ public partial class MainWindow:Window
  {
   string id=e.TryGetWebMessageAsString();
   if(lastAircraft?.Nearby.FirstOrDefault(x=>x.Icao24.Equals(id,StringComparison.OrdinalIgnoreCase)) is { } a)
-   AircraftMapSelection.Text=$"Selected: {a.Callsign} | {a.DistanceMiles:0.0} mi | Alt {a.AltitudeFeet:0} ft | Speed {a.SpeedMph:0} mph";
+   SelectAircraft(a.Icao24,false);
  }
+ private string? selectedAircraftId;
+ private bool suppressAircraftSelection;
+ private void SelectAircraft(string id,bool notifyMap)
+ {
+  selectedAircraftId=id;
+  var a=lastAircraft?.Nearby.FirstOrDefault(x=>x.Icao24.Equals(id,StringComparison.OrdinalIgnoreCase));
+  if(a!=null)AircraftMapSelection.Text=$"Selected: {a.Callsign} | {a.DistanceMiles:0.0} mi | Alt {a.AltitudeFeet:0} ft | Speed {a.SpeedMph:0} mph";
+  if(AircraftList!=null)
+  {
+   var item=AircraftList.Items.OfType<ListBoxItem>().FirstOrDefault(x=>x.Tag is string tag&&tag.Equals(id,StringComparison.OrdinalIgnoreCase));
+   if(item!=null && !ReferenceEquals(AircraftList.SelectedItem,item))
+   {
+    suppressAircraftSelection=true;
+    try{AircraftList.SelectedItem=item;AircraftList.ScrollIntoView(item);}finally{suppressAircraftSelection=false;}
+   }
+  }
+  if(notifyMap&&mapReady&&mapPageLoaded&&AircraftMapBrowser.CoreWebView2!=null)
+   _=AircraftMapBrowser.ExecuteScriptAsync("window.selectPlane("+JsonSerializer.Serialize(id)+");");
+ }
+ private void AircraftList_SelectionChanged(object sender,SelectionChangedEventArgs e)
+ {
+  if(suppressAircraftSelection)return;
+  if(AircraftList?.SelectedItem is ListBoxItem item&&item.Tag is string id)SelectAircraft(id,true);
+ }
+ private void CenterMap_Click(object sender,RoutedEventArgs e)
+ {
+  if(mapReady&&mapPageLoaded&&AircraftMapBrowser.CoreWebView2!=null)
+   _=AircraftMapBrowser.ExecuteScriptAsync("window.centerMap();");
+ }
+ private bool mapPageLoaded;
+ private async void AircraftMap_NavigationCompleted(object sender,Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs e)
+ {
+  mapPageLoaded=e.IsSuccess;
+  if(mapPageLoaded)await SendAircraftMapUpdateAsync();
+ }
+ private async Task SendAircraftMapUpdateAsync()
+ {
+  if(!mapReady||!mapPageLoaded||AircraftMapBrowser.CoreWebView2==null)return;
+  try
+  {
+   await AircraftMapBrowser.ExecuteScriptAsync("window.updatePlanes("+latestAircraftMapJson+");");
+   if(!string.IsNullOrEmpty(selectedAircraftId))
+    await AircraftMapBrowser.ExecuteScriptAsync("window.selectPlane("+JsonSerializer.Serialize(selectedAircraftId)+");");
+  }
+  catch(Exception ex){AircraftMapSelection.Text="Map update unavailable: "+ex.Message;}
+ }
+ private string latestAircraftMapJson="[]";
+ private string? lastMapIdentity;
  private bool mapReady;
  private bool mapInitializing;
  private async void InitializeAircraftMap()
@@ -160,8 +209,7 @@ public partial class MainWindow:Window
   }
   finally {mapInitializing=false;}
  }
- private string? lastMapHtml;
- private void RenderAircraftMap()
+ private async void RenderAircraftMap()
  {
   if(AircraftMapBrowser==null||ShowAircraftMap?.IsChecked!=true||place==null)return;
   if(!mapReady){InitializeAircraftMap();return;}
@@ -169,12 +217,21 @@ public partial class MainWindow:Window
    id=a.Icao24,call=a.Callsign,lat=a.Latitude,lon=a.Longitude,heading=a.HeadingDegrees??0,
    airline=AirlineLookup.Identify(a.Callsign)??"Operator unknown",distance=a.DistanceMiles,alt=a.AltitudeFeet,speed=a.SpeedMph
   }).ToArray();
-  string data=JsonSerializer.Serialize(points).Replace("<","\\u003c");
-  string html=AircraftMapHtml.Page(place.Lat,place.Lon,settings.Tracking.RadiusMiles,data);
-  if(html==lastMapHtml)return;
-  try { AircraftMapBrowser.NavigateToString(html); lastMapHtml=html; }
-  catch(Exception ex) { AircraftMapSelection.Text="Map navigation unavailable: "+ex.Message; }
-
+  latestAircraftMapJson=JsonSerializer.Serialize(points).Replace("<","\\u003c");
+  // Only recreate the page when the location, radius or tile key changes.
+  // Normal aircraft refreshes update markers in place and preserve user pan/zoom.
+  string identity=JsonSerializer.Serialize(new {place.Lat,place.Lon,settings.Tracking.RadiusMiles,settings.Tracking.CartoApiKey});
+  if(identity!=lastMapIdentity)
+  {
+   mapPageLoaded=false;
+   try
+   {
+    AircraftMapBrowser.NavigateToString(AircraftMapHtml.Page(place.Lat,place.Lon,settings.Tracking.RadiusMiles,latestAircraftMapJson,settings.Tracking.CartoApiKey));
+    lastMapIdentity=identity;
+   }
+   catch(Exception ex){AircraftMapSelection.Text="Map navigation unavailable: "+ex.Message;}
+  }
+  else await SendAircraftMapUpdateAsync();
  }
  private void RenderTracking()
  {
@@ -193,11 +250,27 @@ public partial class MainWindow:Window
     _=>rows.OrderBy(x=>x.DistanceMiles)
    };
    var selected=rows.Take(30).ToList();
-   AircraftDetails.Text=$"{a.Nearby.Count} reported within {a.RadiusMiles} miles; {selected.Count} displayed\n"+
-    (selected.Count==0?"No matching aircraft":string.Join("\n\n",selected.Select(x=>
-     $"{(AirlineLookup.Identify(x.Callsign) is string airline?airline+" (inferred)":"Operator unknown")} | {x.Callsign}\n"+
-     $"Distance {x.DistanceMiles:0.0} mi | Alt {(x.AltitudeFeet is double alt?$"{alt:0} ft":"N/A")}\n"+
-     $"Speed {(x.SpeedMph is double speed?$"{speed:0} mph":"N/A")} | Heading {(x.HeadingDegrees is double heading?$"{heading:0}°":"N/A")}")));
+   AircraftDetails.Text=$"{a.Nearby.Count} reported within {a.RadiusMiles} miles; {selected.Count} displayed";
+   string? prior=selectedAircraftId;
+   suppressAircraftSelection=true;
+   try
+   {
+    AircraftList.Items.Clear();
+    foreach(var x in selected)
+    {
+     string airline=AirlineLookup.Identify(x.Callsign)??"Operator unknown";
+     var item=new ListBoxItem {
+      Tag=x.Icao24,
+      Content=$"{airline} | {x.Callsign}\nDistance {x.DistanceMiles:0.0} mi | Alt {(x.AltitudeFeet is double alt?$"{alt:0} ft":"N/A")}\nSpeed {(x.SpeedMph is double speed?$"{speed:0} mph":"N/A")} | Heading {(x.HeadingDegrees is double heading?$"{heading:0}°":"N/A")}",
+      Padding=new Thickness(10,8,10,8),Margin=new Thickness(0,2,0,2),Foreground=System.Windows.Media.Brushes.White,
+      Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(27,49,76))
+     };
+     AircraftList.Items.Add(item);
+     if(x.Icao24==prior)AircraftList.SelectedItem=item;
+    }
+   }
+   finally{suppressAircraftSelection=false;}
+
 
   }
   if(lastIss is { } i)
@@ -209,7 +282,7 @@ public partial class MainWindow:Window
  private async void Save_Click(object sender,RoutedEventArgs e)
  {
   var next=new AppSettings();next.General.ShowSeconds=SecondsCheck.IsChecked==true;next.General.StartFullscreen=FullscreenCheck.IsChecked==true;next.General.KeepDisplayAwake=AwakeCheck.IsChecked==true;next.General.PreventScreensaver=ScreensaverCheck.IsChecked==true;
-  next.Location.UseZipOverride=ZipCheck.IsChecked==true;next.Location.ZipCode=ZipBox.Text.Trim();next.Network.EnableLatency=PingCheck.IsChecked==true;next.Network.PingTarget=PingBox.Text.Trim();next.Tracking.EnableAircraft=AircraftCheck.IsChecked==true;next.Tracking.EnableIss=IssCheck.IsChecked==true;next.Tracking.RadiusMiles=RadiusBox.SelectedIndex==0?25:RadiusBox.SelectedIndex==2?100:50;
+  next.Location.UseZipOverride=ZipCheck.IsChecked==true;next.Location.ZipCode=ZipBox.Text.Trim();next.Network.EnableLatency=PingCheck.IsChecked==true;next.Network.PingTarget=PingBox.Text.Trim();next.Tracking.ShowAircraftMap=ShowAircraftMap.IsChecked==true;next.Tracking.CartoApiKey=CartoKeyBox.Text.Trim();next.Tracking.EnableAircraft=AircraftCheck.IsChecked==true;next.Tracking.EnableIss=IssCheck.IsChecked==true;next.Tracking.RadiusMiles=RadiusBox.SelectedIndex==0?25:RadiusBox.SelectedIndex==2?100:50;
   if(next.Location.UseZipOverride&&!SettingsStore.ValidZip(next.Location.ZipCode)){SettingsMessage.Text="ZIP must be five digits.";return;}
   if(!SettingsStore.ValidTarget(next.Network.PingTarget)){SettingsMessage.Text="Invalid ping target.";return;}
   next.Modules["System"].Enabled=SystemCheck.IsChecked==true;next.Modules["Weather"].Enabled=WeatherCheck.IsChecked==true;next.Modules["Network"].Enabled=NetworkCheck.IsChecked==true;

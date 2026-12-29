@@ -26,6 +26,8 @@ public sealed class SettingsStore
    var n=O(root,"Network")??root;s.Network.EnableLatency=B(n,"EnableLatency")??true;s.Network.PingTarget=S(n,"PingTarget")??"1.1.1.1";
    if(O(root,"Tracking") is JsonElement tracking)
    {
+    s.Tracking.CartoApiKey=S(tracking,"CartoApiKey")??"";
+    s.Tracking.ShowAircraftMap=B(tracking,"ShowAircraftMap")??true;
     if(tracking.TryGetProperty("RadiusMiles",out var radius)&&radius.TryGetInt32(out int miles))s.Tracking.RadiusMiles=miles is 25 or 50 or 100?miles:50;
     s.Tracking.EnableAircraft=B(tracking,"EnableAircraft")??true;
     s.Tracking.EnableIss=B(tracking,"EnableIss")??true;

@@ -23,8 +23,11 @@ public sealed class AircraftProvider:IDataProvider<AircraftInfo>
   double dlat=miles/69.0,dlon=miles/(69.0*Math.Max(.1,Math.Cos(p.Lat*Math.PI/180)));
   static string F(double n)=>n.ToString("0.######",CultureInfo.InvariantCulture);
   string url=$"https://opensky-network.org/api/states/all?lamin={F(Math.Max(-90,p.Lat-dlat))}&lamax={F(Math.Min(90,p.Lat+dlat))}&lomin={F(Math.Max(-180,p.Lon-dlon))}&lomax={F(Math.Min(180,p.Lon+dlon))}";
-  using var response=await http.GetAsync(url,ct);response.EnsureSuccessStatusCode();
-  using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+  using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+   timeout.CancelAfter(TimeSpan.FromSeconds(20));
+   using var response=await http.GetAsync(url,timeout.Token);
+   if(!response.IsSuccessStatusCode)throw new HttpRequestException($"OpenSky HTTP {(int)response.StatusCode} ({response.ReasonPhrase}). Check API availability or rate limits.");
+  using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
   var results=new List<Aircraft>();
   if(doc.RootElement.TryGetProperty("states",out var states)&&states.ValueKind==JsonValueKind.Array)
   foreach(var row in states.EnumerateArray())

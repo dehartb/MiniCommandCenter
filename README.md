@@ -152,3 +152,21 @@ Guards legacy WebBrowser navigation against COMException 0x800700AA (resource in
 
 ## V11.0.3: WebView2 migration
 Replaced the legacy WPF WebBrowser with Microsoft Edge WebView2. NuGet restore requires internet access; Microsoft Edge WebView2 Runtime is required on the target Windows machine. Markers communicate selection using WebView2 postMessage. The map still loads Leaflet from a CDN and OpenStreetMap tiles online. The map/list selection synchronization remains future work.
+
+## V11.0.4: Compliant map tiles
+Removed requests to the OpenStreetMap Foundation public tile servers, which rejected our embedded local map. Uses CARTO Voyager tiles only after a user provides their own CARTO Basemaps API key in Settings. Without a key, aircraft markers and radius appear over a plain background; no blocked tile images or unauthorized provider requests. Obtain a key from https://carto.com/basemaps/apikey/ and retain visible OSM/CARTO attribution. The key is stored in local settings.json (treat it as sensitive).
+
+### V11.1 Aviation Polish
+- The aircraft list is now a touch-friendly selectable list. Selecting a map marker highlights the corresponding list entry; selecting a list entry opens its map popup.
+- Map visibility is saved as `Tracking.ShowAircraftMap` in settings.json, default on for older settings.
+- CENTER MAP restores the selected location and configured-radius zoom.
+- Aircraft refreshes update markers without recreating the map, preserving zoom/pan. Changing the location, radius or CARTO key intentionally reloads the map.
+- Version and LastSavedByVersion updated to 11.1.0.
+- No changes to the six-project architecture or CARTO tile provider.
+- Windows compilation and touch testing are still required.
+
+### V11.1.1 Aircraft diagnostics
+- Shows connecting, disabled, HTTP error, and stale-data states rather than waiting indefinitely when the provider reports a failure.
+- Adds a 20-second timeout to OpenSky requests and identifies HTTP failures (including rate limiting).
+- Does not change CARTO map tiles, list selection, or polling interval.
+- If the app still waits indefinitely, check whether location resolution succeeded and whether aircraft tracking is enabled.
